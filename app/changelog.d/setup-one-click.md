@@ -1,0 +1,1 @@
+- Setting up who answers: every error says in plain words what to do next. A scanned code that the Mac never agreed to ends after 5 minutes instead of waiting for ever.

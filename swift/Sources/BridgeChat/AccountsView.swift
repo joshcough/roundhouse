@@ -26,6 +26,7 @@ public struct AccountsView: View, NightPage {
     @State private var scanningAgain = false
     @State private var approving = false
     @State private var advanced = false
+    @FocusState private var inBox: Bool     // an address is typed
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 32
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -41,8 +42,10 @@ public struct AccountsView: View, NightPage {
         _ = AIConnectStamp.shared.n
         return VStack(alignment: .leading, spacing: 16) {
             if let who = model.who { answering(who) } else { asking }
-            sharingFold.id(AccountsID.sharing + ".all").preference(key: AccountsOpenKey.self, value: sharing && model.host.onMac ? AccountsID.sharing + ".all" : nil)
+            sharingFold.id(AccountsID.sharing + ".all")
         }
+        .preference(key: AccountsOpenKey.self, value: openNow)
+        .preference(key: AccountsTypingKey.self, value: inBox ? AccountsID.address : nil)
         .fixedSize(horizontal: false, vertical: true)   // every row at its full height: a frame's minimum would let it be squeezed to that
         .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 680, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,6 +77,13 @@ public struct AccountsView: View, NightPage {
             }
         }
         #endif
+    }
+
+    /// What was opened last and has to come into sight.
+    private var openNow: String? {
+        if typing, model.sameName == nil, model.settingUp == .mac || model.adding { return AccountsID.typeAddress }
+        if sharing, model.host.onMac { return AccountsID.sharing + ".all" }
+        return model.settingUp.map(AccountsID.choice)
     }
 
     // MARK: connected
@@ -213,7 +223,7 @@ public struct AccountsView: View, NightPage {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Night.panel2, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(marked ? Night.accent : Night.grid, lineWidth: marked ? 2 : 1))
-        .id(AccountsID.choice(w)).preference(key: AccountsOpenKey.self, value: model.settingUp == w ? AccountsID.choice(w) : nil)
+        .id(AccountsID.choice(w))
     }
     private func symbol(_ w: Answerer) -> String {
         switch w {
@@ -311,7 +321,7 @@ public struct AccountsView: View, NightPage {
     /// A Mac answers at the typed address, and one is here already: only the person knows whether it is the same one.
     @ViewBuilder private func sameMacQuestion(_ name: String) -> some View {
         Text("A Mac answers there. Is it \(name), which is set up here already, at a new address?").font(.body).fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier(AccountsID.question).id(AccountsID.trouble).preference(key: AccountsTroubleKey.self, value: name)
+            .accessibilityIdentifier(AccountsID.question).id(AccountsID.trouble).preference(key: AccountsTroubleKey.self, value: name).onAppear { KeysAway.now() }
         flow {
             Button("Yes, the same Mac") { model.answerSame(true) }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(AccountsID.sameMac)
             Button("No, another Mac") { model.answerSame(false) }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.sameMac + ".no")
@@ -366,7 +376,7 @@ public struct AccountsView: View, NightPage {
         if let n = model.sameName { sameMacQuestion(n) } else { connectNow(mac: mac) }
     }
     private func connectNow(mac: Bool) -> some View {
-        Button { Task { await model.connect(address: address, password: password, mac: mac) } } label: { Text(model.working ? model.workingWords : "Connect") }
+        Button { KeysAway.now(); Task { await model.connect(address: address, password: password, mac: mac) } } label: { Text(model.working ? model.workingWords : "Connect") }
             .buttonStyle(NightButton(kind: .primary))
             .disabled(model.working || address.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityIdentifier(AccountsID.connect)
@@ -382,6 +392,7 @@ public struct AccountsView: View, NightPage {
                 .submitLabel(.go)
                 .onSubmit { Task { await model.connect(address: address, password: password, mac: model.host.onMac && typing) } }
                 .modifier(NightField())
+                .focused($inBox)
                 .accessibilityIdentifier(AccountsID.address)
         }
         .id(AccountsID.address)
@@ -452,7 +463,8 @@ public struct AccountsView: View, NightPage {
         if let p = model.liveMac {
             if let app = model.addedIn(p) { row("Added in", app) }
             row("How it connects", model.road(p))
-            if model.couldPair { words(AccountsModel.pairingGives); pairButton }
+            if model.movedNow { Label("\(p.name) has the new address now.", systemImage: "checkmark.circle.fill").font(.body).foregroundStyle(Night.ok) }
+            if model.couldPair, !model.adding { words(AccountsModel.pairingGives); pairButton }
             if let l = model.host.profiles, p.pairing != nil, !model.host.simple { RoadRow(profiles: l) { model.check() } }
             if renaming {
                 labelled("New name") { TextField("", text: $newName).modifier(NightField()).accessibilityIdentifier(BridgeChatID.profileRename) }
@@ -575,7 +587,7 @@ public struct AccountsView: View, NightPage {
                 }
                 .foregroundStyle(Night.accentText).frame(minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityIdentifier(id).accessibilityValue(open.wrappedValue ? "open" : "closed")
+            .buttonStyle(.plain).id(id).accessibilityIdentifier(id).accessibilityValue(open.wrappedValue ? "open" : "closed")
             if open.wrappedValue { c() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -616,6 +628,12 @@ public struct AccountsTroubleKey: PreferenceKey {
     public static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
 }
 
+/// The box that is typed in: it stays above the keyboard, with its button.
+public struct AccountsTypingKey: PreferenceKey {
+    public static let defaultValue: String? = nil
+    public static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
+}
+
 /// The choice whose set-up is open: the page scrolls it into sight, whole.
 public struct AccountsOpenKey: PreferenceKey {
     public static let defaultValue: String? = nil
@@ -625,11 +643,12 @@ public struct AccountsOpenKey: PreferenceKey {
 extension View {
     /// On the page inside its ScrollViewReader: what opens and what went wrong comes into sight.
     public func accountsScrolls(_ reader: ScrollViewProxy) -> some View {
-        func go(_ id: String?, _ anchor: UnitPoint) {
+        func go(_ id: String?, _ anchor: UnitPoint, after: Int = 300) {
             guard let id else { return }
-            Task { @MainActor in try? await Task.sleep(for: .milliseconds(300)); withAnimation { reader.scrollTo(id, anchor: anchor) } }
+            Task { @MainActor in try? await Task.sleep(for: .milliseconds(after)); withAnimation { reader.scrollTo(id, anchor: anchor) } }
         }
         return onPreferenceChange(AccountsTroubleKey.self) { t in MainActor.assumeIsolated { go(t == nil ? nil : AccountsID.trouble, .bottom) } }
+            .onPreferenceChange(AccountsTypingKey.self) { id in MainActor.assumeIsolated { go(id, UnitPoint(x: 0.5, y: 0.25), after: 600) } }   // once the keyboard stands
             .onPreferenceChange(AccountsOpenKey.self) { id in MainActor.assumeIsolated { go(id, .top) } }
     }
 }

@@ -581,8 +581,9 @@ struct AIWindowContent: View {
         } else if model.monitor.halt == .token { passwordLine }
     }
     /// The Mac answers only with its password: said over the chat, with the way to the box for it.
+    private var openSettings: (() -> Void)? { model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil) }
     private var passwordLine: some View {
-        let open = model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil)
+        let open = openSettings
         return banner(short: "Your AI wants its password.", open == nil ? BridgeError.http(401, nil).words : "Your AI wants its password before it answers.", id: BridgeChatID.passwordWanted, open: open)
             .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -624,6 +625,10 @@ struct AIWindowContent: View {
                     if prefsOffered { ChatMenuDivider() }
                     ChatMenuRow("Recent activity", checked: recentOpen) { recentOpen.toggle() }
                         .accessibilityIdentifier(BridgeChatID.recent)
+                }
+                if let open = model.host.openAccounts ?? model.host.serverSettings {
+                    ChatMenuDivider()
+                    ChatMenuRow("AI settings", systemImage: "person.crop.circle.badge.checkmark") { open() }.accessibilityIdentifier(BridgeChatID.moreSettings)
                 }
                 if !lanesOn {   // a lanes window has the lane bar (these would open the sheets a compact window then shows)
                     ChatMenuDivider()   // from here on: places to go
@@ -1176,7 +1181,7 @@ struct AIWindowContent: View {
         let sent = if let better = speech.send() { model.sendWhenRefined(better) } else { model.send() != nil }
         if sent { dictationAudio?.dictationEnded(sent: true) }   // the host's song may come back (it paused for the mic)
         // Sent: the keys go away so the reply is readable (#1909); a tap on the box brings them back for the next message.
-        if sent && !keepFocus { focused = false }
+        if sent && !keepFocus { focused = false; KeysAway.now() }   // the focus alone left them up in an app's own window (to-do #4066)
         // Your own message always lands in view (#1447): sending takes hold of the end again.
         follow.reset()
         pinToEnd += 1

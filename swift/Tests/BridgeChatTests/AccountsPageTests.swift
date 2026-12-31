@@ -192,7 +192,7 @@ final class AccountsPageTests: XCTestCase {
         XCTAssertEqual(a.page.sameName, "Studio Mac"); XCTAssertEqual(a.profiles.profiles.count, 1, "nothing is made before the answer")
         a.page.typedAnew(); XCTAssertNil(a.page.sameName, "another address is typed: the question is over")
         await a.page.connect(address: "http://office:8788", password: "", mac: true); a.page.answerSame(true); await settle()
-        XCTAssertNil(a.page.sameName); XCTAssertFalse(a.page.adding); XCTAssertEqual(a.profiles.profiles.map(\.url), ["http://office:8788"])
+        XCTAssertNil(a.page.sameName); XCTAssertTrue(a.page.movedNow); XCTAssertFalse(a.page.adding); XCTAssertEqual(a.profiles.profiles.map(\.url), ["http://office:8788"])
         XCTAssertEqual(a.profiles.activeID, id); XCTAssertNotNil(a.profiles.active.pairing); XCTAssertEqual(a.profiles.active.name, "Studio Mac"); XCTAssertEqual(a.profiles.liveMode, .auto)
         a.page.adding = true
         await a.page.connect(address: "http://desk:8788", password: "", mac: true); a.page.answerSame(false); await settle()

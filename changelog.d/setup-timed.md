@@ -1,2 +1,4 @@
 - Set-up of the AI chat: an address typed for a Mac that is set up already asks "the same Mac at a new address?" instead of making a second, unpaired one; a scan that is cut off leaves no empty entry.
 - Set-up of the AI chat: no green tick before the Mac or the AI server has answered; an iPad or iPhone that knows its Mac by address alone is told what pairing adds; plainer words ("Look for Roundhouse again", "Your Macs" instead of "Profiles").
+- Somebody who set Roundhouse up only for an app gets Claude's answers plain. The app said "AI offline" and "Claude isn't running on the Mac" to them, though it answered.
+- The chat: the keys go away after Send, so the answer can be read; "AI settings" stands in its menu.

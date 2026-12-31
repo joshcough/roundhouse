@@ -303,7 +303,7 @@ public final class AccountsModel {
         else { settingUp = settingUp == w ? nil : w }
     }
     /// Another address is typed: what was wrong with the last one is over.
-    func typedAnew() { if problem != nil { problem = nil }; if same != nil { same = nil } }
+    func typedAnew() { movedNow = false; if problem != nil { problem = nil }; if same != nil { same = nil } }
     /// Roundhouse is here, but it was set up without Claude for apps: Claude can put that right.
     var claudeIsOff: Bool { problem?.kind == .thisMacClaudeOff }
     /// The card with "Use this Mac" is open by itself.
@@ -366,6 +366,8 @@ public final class AccountsModel {
     }
     /// The Mac the question is about ("is it the same one, at a new address?"); nil: nothing is asked.
     var sameName: String? { same.flatMap { s in host.profiles?.profiles.first { $0.id == s.known }?.name } }
+    /// It was yes: said beside the address until something else is done.
+    private(set) var movedNow = false
     /// Yes: the Mac that is here gets the address and keeps its pairing, its name and its road. No: it is one more.
     func answerSame(_ yes: Bool) {
         guard let s = same, let l = host.profiles else { return }
@@ -375,7 +377,7 @@ public final class AccountsModel {
             if !s.password.isEmpty { host.keepPassword?(s.password) }
             NativeRelay.shared.road.reset()
         } else { add(s.url, s.password, l) }
-        adding = false
+        adding = false; movedNow = yes
         macMoved(); connected(.mac)
     }
     public func pickModel(_ id: String) {

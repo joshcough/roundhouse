@@ -1975,7 +1975,7 @@ function jobEnd(job, err) {
   if (job.desk && !job.killed) { // a Front Desk one-off: the bridge writes the answer into the thread, so it lands even if the app went to the background
     const text = job.status === "error" ? "\u26a0 one-off failed: " + job.error : String(job.text || "").trim();
     if (text && job.quick) { // an offline quick answer (#644): into the row's OWN app as a terminal note, so old and new builds both show it in the Worker tab
-      const note = inboxAdd(job.status === "error" ? "Quick answer failed: " + job.error : "Quick answer, read-only (Claude isn't running on the Mac): " + text, "terminal", job.app, {auto: true, quick: true, replyTo: rowReply({id: job.desk})});
+      const note = inboxAdd(job.status === "error" ? "Quick answer failed: " + job.error : (job.alone ? "" : "Quick answer, read-only (Claude isn't running on the Mac): ") + text, "terminal", job.app, {auto: true, quick: true, replyTo: rowReply({id: job.desk})});
       terminalMark(job.desk, {answered: note.id});
     } else if (text) { const note = inboxAdd(text, "one-off", FRONT_DESK); terminalMark(job.desk, {answered: note.id}); }
   }
@@ -2489,7 +2489,13 @@ const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.re
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
-function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) { if (!watcherAlive(now)) { earSince = now; earBack(now); } aiSeenAt = now; } } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
+// Has a session of this Mac ever listened here? Somebody who set Roundhouse up only for an app never has one: Claude then answers by
+// itself, always, and "Claude isn't running on the Mac" would be the first thing they read (to-do #4066). A file, for a restart.
+const EAR_SEEN_FILE = path.join(STATE_DIR, "ear.seen");
+let earSeenKept = (() => { try { return fs.statSync(EAR_SEEN_FILE).mtimeMs; } catch { return 0; } })();
+const everListened = () => !!(aiSeenAt || earSeenKept || aiSession);
+function keepEarSeen(now) { if (now - earSeenKept < 60000) return; earSeenKept = now; try { fs.writeFileSync(EAR_SEEN_FILE, ""); } catch { /* best effort */ } }
+function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) { if (!watcherAlive(now)) { earSince = now; earBack(now); } aiSeenAt = now; keepEarSeen(now); } } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
 // The canned replies. Live: the AI's watcher polled this app in the last 90 s. Offline: say so, say when it was last seen, and promise the quick answer only if the bridge can really give one.
 function ackText(id, state, quickComing) {
   if (state === "live") return `Got it (#${id}).`; // routine: marked routine:true, the app shows ticks instead
@@ -2505,7 +2511,7 @@ function awayText(state, id) {
 }
 function startQuickAnswer(row) { // the offline answer: one read-only one-off, written into the row's own app by jobEnd
   const job = newJob("quick_" + row.id + "_" + Date.now().toString(36), MODEL_CLAUDE);
-  job.app = row.app; job.desk = row.id; job.quick = true;
+  job.app = row.app; job.desk = row.id; job.quick = true; job.alone = !everListened();
   const sys = "The Claude session on the Mac that does the work is not running, so you are giving a QUICK, READ-ONLY answer from the repo files. You cannot change anything. If the message asks for a change or a build, say it is saved in the queue and Claude will do it when it starts.";
   runClaude(job, {messages: [{role: "system", content: sys}, {role: "user", content: row.text + (row.shot ? "\n(screenshot: " + row.shot + ")" : "")}]}, row.app + "-quick", CLAUDE_DEFAULT_MODEL);
 }
@@ -2773,6 +2779,7 @@ function earSweep() {
   outage.kind = kind; for (const m of rows) outage.ids.add(m.id);
   const first = rows[0], age = now - (kind === "stalled" ? first.deliveredAt : first.t);
   if (outage.alarmedAt || age < ALARM_MS[kind]) return;
+  if (kind === "offline" && first.quick && !everListened()) return; // Claude answered it by itself; no session was ever meant to
   const text = alarmText(kind, first.id);
   inboxAdd(text, "terminal", first.app, {auto: true, outage: kind}); // shown in quiet apps too: not routine
   outage.alarmedAt = now;
@@ -6609,7 +6616,7 @@ const server = http.createServer(async (req, res) => {
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, tap: fromApp && b.tap === true, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? storedOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
-      if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
+      if (fromApp) { const alone = quick && !everListened(); ack = ackText(m.id, alone ? "live" : state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(alone || state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim()) && !keeperSeen()) inboxAdd(NO_KEEPER_NOTE, "bridge", m.app, {auto: true}); // work-ready plan B4: no keeper here to read keeper.restart
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
@@ -6735,7 +6742,7 @@ const server = http.createServer(async (req, res) => {
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null, badge = pushBadge(app);
       iconTrace(req, url, app, badge);
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage, unapproved: unapproved(req)})), ...(req.appBoard ? {approved: actor(req) === "person"} : {}), asks: openAsks(), cards: openCards(), badge, push: !!apns.configured(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || Math.round(earSeenKept) || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage, unapproved: unapproved(req)})), ...(req.appBoard ? {approved: actor(req) === "person"} : {}), asks: openAsks(), cards: openCards(), badge, push: !!apns.configured(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // `bridge` (to-do #3434): this bridge's own id, so two apps that each scanned its code know it is one Mac
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi

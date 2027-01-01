@@ -5,17 +5,21 @@ import SwiftUI
 /// Story #512 AC6 (docs/plans/2026-12-24-screenshot-to-chat.md, "The other apps"): the board's camera button for the apps whose
 /// screens are native. One tap takes the picture of the screen and opens a sheet (the picture, where it is from, a note), a
 /// second sends it: always to Claude on the Mac, whatever chat the window shows, because a report about the screen goes to who
-/// can fix it. An app puts `CaptureButton(model:)` in its bar, `.captureSheet(model:)` on its root view, and says in
+/// can fix it. An app puts `CaptureButton(model:, always: true)` in its bar, `.captureSheet(model:)` on its root view, and says in
 /// `ChatHost.captureFrom` what its screen is called.
 
 /// The words, the board's own (board/src/Component/Capture.purs, CaptureHelpers.purs).
 public enum CaptureWords {
     public static let button = "Send a screenshot to Claude"
     public static let short = "Screenshot"
+    public static let symbol = "camera.viewfinder"
     public static let title = "Send this screen to Claude"
     public static let note = "Add a note (optional)"
     public static let sent = "Sent to Claude"
     public static let covered = "A password or code on the screen is covered in this picture."
+    /// A tap with no Mac to send to (`CaptureButton(always:)`): what is missing, in one sentence.
+    public static var noMac: String { "Screenshots go to \(BridgeWords.agent) on your \(BridgeWords.computer), and this app is not connected to one yet." }
+    public static let connect = "AI settings"
     public static let noPicture = "No picture could be taken. Close this and tap Screenshot again."
     public static let adding = "Adding to your message\u{2026}"
     public static let added = "Added to your message"
@@ -151,7 +155,7 @@ public final class CaptureToChat {
     @ObservationIgnored private(set) var joinTask: Task<Void, Never>?
     /// The button takes one now: not while the sheet is up, nor while the last one is on its way or was kept after a failure.
     public var canTake: Bool {
-        guard shot == nil else { return false }
+        guard !isOpen else { return false }
         switch join?.phase { case .adding, .failed(_, again: true): return false; default: return true }
     }
 
@@ -163,7 +167,9 @@ public final class CaptureToChat {
     /// He closes the sheet with words in it: asked first.
     public private(set) var leaving = false
     /// The sheet is up: the button is off, and a host can keep its own keys quiet.
-    public var isOpen: Bool { shot != nil }
+    public var isOpen: Bool { shot != nil || lacksMac }
+    /// The sheet says that no Mac is connected: no picture was taken, for there is nobody to send it to.
+    public private(set) var lacksMac = false
     public var busy: Bool { phase == .uploading || phase == .sending }
     /// How long "Sent to Claude" stays before the sheet closes by itself.
     @ObservationIgnored public var closesAfter: TimeInterval = 4
@@ -181,10 +187,16 @@ public final class CaptureToChat {
 
     /// The sheet with this picture. Nothing leaves the device before Send. One at a time: a second tap is nothing.
     public func open(_ picture: ScreenPicture?, text: String? = nil) {
-        guard shot == nil else { return }
+        guard !isOpen else { return }
         let (place, from) = origin(picture, text)
         note = ""; phase = .ready; leaving = false
         shot = Shot(picture: picture, place: place, from: from)
+    }
+
+    /// The sheet that says what is missing, in place of a picture that could not go anywhere.
+    public func openWithoutMac() {
+        guard canTake else { return }
+        lacksMac = true
     }
 
     private func origin(_ picture: ScreenPicture?, _ text: String?) -> (place: String, from: String) {
@@ -326,6 +338,6 @@ public final class CaptureToChat {
             speech.abandon(boxGone: true)
             if was { speech.audio?.dictationEnded(sent: false) }
         }
-        shot = nil; note = ""; phase = .ready; leaving = false
+        shot = nil; note = ""; phase = .ready; leaving = false; lacksMac = false
     }
 }

@@ -36,7 +36,8 @@
 #                       it runs, or a shell script that one calls (two levels down), names xcodebuild, simctl, sim-silent
 #                       or gradle outside a comment.
 #   <lock folder>/limits   optional file, one "name=number" a line, read again at every look, so it works while jobs wait:
-#                       max, small (LIGHT_MAX and LIGHT_SMALL_MAX win), cpu, swap_free_mb, compressor_mb (the brake)
+#                       max, small (LIGHT_MAX and LIGHT_SMALL_MAX win), cpu, swap_free_mb, compressor_mb (the brake),
+#                       battery, battery_small (the charger)
 #   LIGHT_NICE          nice level (default 15)
 #   LIGHT_DIR           the lock folder: slot.1 .. slot.N, each a folder holding its job's pid. Default: <bridge state>/light
 #                       when NR_HOOK_STATE names an existing folder (each bridge has its own slots, so two bridges on one
@@ -67,6 +68,20 @@
 # counts as 300: the first in line holds up everyone behind it, so it cannot choose to be more patient than that.
 #   LIGHT_LOAD_CMD      optional: a shell command printing the number to compare, run three times (tests use it)
 #   LIGHT_MEM_CMD       optional: a shell command printing "<pressure level> <compressor in MB>" (tests use it)
+#
+# The charger, for every bridge: builds and whole suites empty a laptop's battery within the hour, and then all work stops.
+#   off the charger   a new heavy job waits while the battery is below battery (default 40) percent, every other job while
+#                     it is below battery_small (default 15)
+#   on the charger    everything runs; only when the battery does not fill all the same (a weak charger) and is below
+#                     battery_small, heavy jobs wait
+# "battery=40" and "battery_small=15" are lines in the limits file; battery=0 turns all of this off, battery_small=0 only
+# the lower limit. Heavy here: a big job, or one whose words name a whole suite or a package build (npm test, npm run build,
+# swift test, swift build, cargo, test-clean-home.sh); LIGHT_LANE wins over the guess. What runs goes on. A job that waits
+# here keeps its number, lets the jobs pass that may run, and goes on by itself, in the old order. It waits like one that
+# waits for a slot: no time limit but LIGHT_WAIT_SECS (then exit 75). It never goes on "alone". No battery, no pmset (Linux)
+# or a pmset that fails or hangs: nothing waits.
+#   LIGHT_BATTERY_SECS  how often a waiting job looks at the battery (default 20, at most 30)
+#   LIGHT_BATTERY_CMD   optional: a shell command printing what `pmset -g batt` prints (tests use it; "true": no battery)
 #
 # --status: each slot with its job, the minutes held, the CPU seconds it used in a short sample (LIGHT_SAMPLE_SECS, default
 # 3) and how long ago its output last grew, when that can be known (its output, or a child's, goes to a file, or it runs
@@ -277,6 +292,42 @@ brake() {   # 0 = busy, with BUSY (cpu or memory) and WHY
   BUSY=cpu; WHY="load $l, limit $max"; return 0
 }
 
+# ---- the charger (see the head)
+BSECS="${LIGHT_BATTERY_SECS:-20}"; { [ "$BSECS" -ge 1 ] && [ "$BSECS" -le 30 ]; } 2>/dev/null || BSECS=20
+WEIGHT=light
+case "${LIGHT_LANE:-}:$SIZE" in
+  *:big) WEIGHT=heavy ;;
+  small:*) ;;
+  *) printf ' %s ' "$JOB" | grep -qE '[^[:alnum:]_-](npm (run )?(test|build)|npm t|swift (test|build)|cargo (test|build)|(bash |sh |[^ ]*/)?test-clean-home\.sh)[^[:alnum:]_:.-]' && WEIGHT=heavy ;;
+esac
+PCT="" AC=0 FILLS=0 looked=""
+battery() {   # PCT (empty: no battery, or no answer), AC and FILLS. $1 = now: look again even when the last look is fresh
+  local out
+  [ "${1:-}" = now ] || [ -z "$looked" ] || [ $((SECONDS - looked)) -ge "$BSECS" ] || return 0
+  looked=$SECONDS; PCT="" AC=0 FILLS=0
+  [ "$(limit_of battery)" -eq 0 ] 2>/dev/null && return 0
+  out=$(perl -e 'alarm 5; exec @ARGV' sh -c "exec ${LIGHT_BATTERY_CMD:-pmset -g batt}" 2>/dev/null) || return 0
+  read -r PCT AC FILLS <<< "$(printf '%s\n' "$out" | awk '
+    /drawing from .AC Power/ || /AC attached/ { ac = 1 }
+    /InternalBattery/ && !/present: false/ && match($0, /[0-9]+%/) { pct = substr($0, RSTART, RLENGTH - 1); fills = /; *(charging|charged|finishing charge)/ }
+    END { if (pct != "") print pct, ac + 0, fills + 0 }')"
+}
+holds() {   # does the battery hold back a job of this weight (heavy or light) now? Sets WHY.
+  local high low
+  [ -n "$PCT" ] || return 1
+  high=$(limit_of battery); high=${high:-40}; low=$(limit_of battery_small); low=${low:-15}
+  if [ "$AC" = 1 ]; then
+    [ "$1" = heavy ] && [ "$FILLS" = 0 ] && [ "$PCT" -lt "$low" ] || return 1
+    WHY="the Mac is on the charger but its battery does not fill, at $PCT%; heavy jobs wait until it fills or has $low%"
+  elif [ "$1" = light ]; then
+    [ "$PCT" -lt "$low" ] || return 1
+    WHY="the Mac is off the charger, its battery at $PCT%; all jobs wait for the charger or $low%"
+  else
+    [ "$PCT" -lt "$high" ] || return 1
+    WHY="the Mac is off the charger, its battery at $PCT%; heavy jobs wait for the charger or $high%"
+  fi
+}
+
 # ---- the slots
 # When a process started, so that a pid used again by another program does not look like the old job. Mac only: elsewhere
 # the answer can move by a second.
@@ -343,7 +394,7 @@ for t in "$Q"/*-*-*; do [ -f "$t" ] && sweep "$t"; done
 find "$Q" -name 'place.*' -mmin +720 -delete 2>/dev/null; find "$Q" -name 'kept.*' -mmin +10 -delete 2>/dev/null
 find "$DIR/jobs" -type f -mtime +7 -delete 2>/dev/null
 NOTE="" TICKET="" ME=$(started $$)
-ticket() { printf '%s\n%s\n%s\n%s\n' "$JOB" "$NOTE" "$KEY" "$ME" > "$Q/.new.$$" && mv -f "$Q/.new.$$" "$TICKET"; }   # the job, why it waits (for --status), its place's name, its start time
+ticket() { printf '%s\n%s\n%s\n%s\n%s\n' "$JOB" "$NOTE" "$KEY" "$ME" "$WEIGHT" > "$Q/.new.$$" && mv -f "$Q/.new.$$" "$TICKET"; }   # the job, why it waits (for --status), its place's name, its start time, its weight (the charger)
 leave() {   # not run: the same command called again keeps its place
   [ -n "$TICKET" ] || return 0
   printf '%s\n\n%s\n' "$JOB" "$KEY" > "$Q/place.$KEY.$CAME"; rm -f "$TICKET" "$DIR/jobs/$RID"
@@ -362,12 +413,18 @@ done
 TICKET="$Q/$CAME-$SIZE-$$"; RID="$CAME-$$"
 ticket
 CHAIN=$(callers); ( umask 077; record waiting )
-ahead() {   # how many wait before me in my line. $1 = stop counting there
-  local t n=0
+ahead() {   # how many wait before me in my line, without those that the battery holds back. $1 = stop counting there
+  local t n=0 held="" w
+  holds heavy && held=heavy; holds light && held="$held light"
   for t in "$Q"/*-$LINE-*; do
     [ -f "$t" ] || continue
     [[ "$t" < "$TICKET" ]] || break
     sweep "$t" && continue
+    if [ -n "$held" ]; then
+      w=""; { read -r _; read -r _; read -r _; read -r _; read -r w; } < "$t" 2>/dev/null
+      [ -n "$w" ] || case "$t" in *-big-*) w=heavy ;; *) w=light ;; esac   # an older light.sh's ticket
+      case " $held " in *" $w "*) continue ;; esac
+    fi
     n=$((n + 1)); [ "$n" -ge "$1" ] && break
   done
   echo "$n"
@@ -379,12 +436,17 @@ YWAIT="${LIGHT_YIELD_SECS:-300}"; { [ "$YWAIT" -ge 0 ] && [ "$YWAIT" -le 300 ]; 
 while :; do
   lane; running; state=""
   [ -e "$TICKET" ] || ticket
-  if [ "$RUNNING" -ge "$MAX" ]; then state=slot
+  battery
+  if holds "$WEIGHT"; then state=battery
+  elif [ "$RUNNING" -ge "$MAX" ]; then state=slot
   elif [ "$(ahead 1)" != 0 ]; then state=line
   elif [ "${LIGHT_YIELD:-}" = 1 ] && brake; then
     state=$BUSY; braked=1
     # long enough: one job may run alone. Looked at again, because the brake took a few seconds.
     if [ $((before + SECONDS)) -ge "$YWAIT" ]; then running; [ "$RUNNING" = 0 ] && state=alone; fi
+  fi
+  if [ -z "$state" ] || [ "$state" = alone ]; then   # it would start: is that still so for the battery as it is now?
+    was=$WHY; battery now; if holds "$WEIGHT"; then state=battery; else WHY=$was; fi
   fi
   if [ -z "$state" ] || [ "$state" = alone ]; then
     if [ "$(ahead 1)" = 0 ]; then
@@ -395,6 +457,7 @@ while :; do
   case "$state" in
     slot) if [ "$RUNNING" -ge "$MAX" ]; then note="all $MAX places are taken"; else note="another job was quicker; it looks again in a moment"; fi ;;
     line) note="it is not first in line; the jobs above it go first" ;;
+    battery) note="$WHY" ;;
     cpu)  note="the CPU is busy ($WHY) and this bridge gives way; after $YWAIT s in line it runs anyway, if no other job of its lane does" ;;
     *)    note="$WHY, and another job of its lane runs; it starts when that job ends or memory is free again" ;;
   esac
@@ -408,13 +471,15 @@ while :; do
             else echo "light.sh: $RUNNING $KIND jobs already running; waiting for a slot ($DIR). ${line}Held by:" >&2; fi
             holders ;;
       line) echo "light.sh: ${still}waiting in line: $(ahead 999) $KIND jobs came first" >&2 ;;
+      battery) echo "light.sh: $still$WHY. It goes on by itself; nothing to do." >&2 ;;
       cpu)  echo "light.sh: ${still}the machine is busy ($WHY) and this bridge gives way; waiting for CPU. Busiest now:" >&2; busiest ;;
       memory) echo "light.sh: ${still}the machine is short of memory ($WHY); a big job waits for memory" >&2 ;;
     esac
-    said=$state; next=$((SECONDS + REPORT))
+    said=$state; next=$((SECONDS + REPORT)); [ "$state" = battery ] && next=$((SECONDS + REPORT * 15))   # half an hour
   fi
   if [ -n "$WAIT" ] && [ "$SECONDS" -ge "$WAIT" ]; then
     case "$state" in cpu|memory) echo "light.sh: still busy after ${SECONDS}s ($WHY); not run: $*" >&2 ;;
+      battery) echo "light.sh: still waiting for the charger after ${SECONDS}s; not run: $*" >&2 ;;
       *) echo "light.sh: no slot after ${SECONDS}s; not run: $*" >&2 ;; esac
     leave; exit 75
   fi

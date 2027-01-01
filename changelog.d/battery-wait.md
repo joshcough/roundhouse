@@ -1,0 +1,1 @@
+- `light.sh` (heavy jobs): off the charger a new build or whole test run waits below 40% battery, and every job below 15%, so the work no longer empties the Mac. It says why, and goes on by itself on the charger. `battery=` and `battery_small=` in the `limits` file change the numbers; 0 turns it off.

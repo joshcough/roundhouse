@@ -185,6 +185,9 @@ public enum BridgeChatID {
     public static let captureCovered = "capture.covered"
     public static let captureNote = "capture.note"
     public static let captureStatus = "capture.status"
+    /// What is missing when no Mac is connected, and the button to the AI settings.
+    public static let captureNoMac = "capture.noMac"
+    public static let captureConnect = "capture.connect"
     public static let captureCancel = "capture.cancel"
     public static let captureSend = "capture.send"
     /// Speak for the note, its line, and the question before words go (to-do #3292).

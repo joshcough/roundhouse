@@ -649,6 +649,19 @@ A job that has waited 5 minutes runs anyway when no other job of its lane runs, 
 memory the big jobs go one at a time. `LIGHT_YIELD_SECS` makes those 5 minutes shorter, never longer: the first job in line
 holds up everyone behind it.
 
+**Off the charger** a new heavy job waits while the battery is below 40%, and every other job while it is below 15%: app
+builds and whole suites can empty a laptop within the hour, and then all work stops. On the charger everything runs; only
+when the battery does not fill all the same (a weak charger) and is below 15%, heavy jobs wait. Heavy is a big job, and
+one whose command names a whole suite or a package build (`npm test`, `npm run build`, `swift test`, `swift build`,
+`cargo test`, `cargo build`, `test-clean-home.sh`); `LIGHT_LANE=small` or `big` says otherwise. What runs goes on. A
+waiting job says why, keeps its place while smaller jobs pass it, and goes on by itself within half a minute of the
+charger, in the old order. Two lines in the `limits` file set the numbers, read again while jobs wait:
+`battery=40` (heavy jobs, off the charger; 0 turns the whole check off) and `battery_small=15` (all other jobs, and heavy
+ones on a weak charger; 0 turns only that off). It holds for every bridge, with or without `LIGHT_YIELD`. A Mac without a battery,
+Linux, or a `pmset` that does not answer never holds anything back. The nightly run starts only on power when its config
+has `quiet`, and stops when the power goes; a nightly run without `quiet`, one started with `--now`, and the nightly Swift
+tests wait here like any other job.
+
 Never run a server or anything that runs until stopped (`make run`, `npm start`, `docker compose up`) through
 `light.sh`: it would hold a slot all day. A command that looks like one gets a warning and runs without a slot. The
 script's header lists every setting.

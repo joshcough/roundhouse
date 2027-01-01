@@ -47,7 +47,7 @@ test("AC1: the row stores the schedule and its first due time, and is served wit
   assert.deepEqual(r.waits, [{notBefore: due, label: "next Dec 19 07:00"}]);
   assert.equal(r.every, undefined, "the stored schedule is never served raw");
   assert.ok(r.actions.includes("pause") && r.actions.includes("drop") && !r.actions.includes("resume"));
-  assert.match(todosText([r]), /· repeats daily 07:00 · next Dec 19 07:00/);
+  assert.match(todosText([r], {now: NOW}), /· repeats daily 07:00 · next Dec 19 07:00/);
   assert.doesNotMatch(todosText([r]), /not before/);
   const span = add(box, {every: "24h"});
   assert.equal(span.notBefore, NOW + 24 * H, "a span: the first time is one span from now");

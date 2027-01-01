@@ -217,7 +217,7 @@ public final class BridgeMonitor {
             haltAskedAt = clock()
         }
         let url = c.config.baseURL.absoluteString
-        let seen = !c.config.noBridge && defaults.string(forKey: Self.bridgeSeenKey) == url
+        let seen = (!c.config.noBridge || NativeRelay.shared.pairedVia != nil) && defaults.string(forKey: Self.bridgeSeenKey) == url
         if takesTerminal != seen, !(seen && caps.bridge) { takesTerminal = seen }   // before the answer: a slow or absent Mac hides nothing
         BridgePush.shared.lookAtIcon()
         await BridgePush.shared.lookAtNotices()

@@ -18,7 +18,8 @@
 //   - a suite too long for a night runs in parts ("parts"): each night as many as fit its time (planParts).
 //   - the full test logs (every test-results/*.log a suite wrote) are kept in nightly-suites-logs/<suite>@<when>.d, also of
 //     a suite that was stopped: 10 runs of each suite, 14 days, 1 GB in all.
-//   - each suite runs through tools/light.sh (low priority, one slot). Simulators stay silent because each repo's own test
+//   - each suite runs through tools/light.sh (low priority, one slot; on a low battery it waits there, also with --now).
+//     Simulators stay silent because each repo's own test
 //     script starts them through sim-silent.sh; one that is not silent (exit 70) ends the night.
 //   - when a suite ends, however it ends: its processes are gone, a test lock they held is freed, and the simulators
 //     it created (its output says "created simulator <name> (<udid>)") are deleted. No other simulator is touched.
@@ -337,7 +338,7 @@ async function suite(c, r, h, logFile, {stateDir, stopWhy, waitSecs, log, parts 
   if (why) return {result: "stopped", why, text};
   if (timedOut) return {result: "red", why: `ran longer than its ${r.timeoutMinutes} minutes and was stopped`, timedOut, text};
   if (exit === 0) return {result: "green", text};
-  if (exit === 75 || !started || /gave up waiting for the test lock/.test(text)) return {result: "waiting", why: started ? "another job held the test lock" : "other jobs held this Mac's slots", text};
+  if (exit === 75 || !started || /gave up waiting for the test lock/.test(text)) return {result: "waiting", why: started ? "another job held the test lock" : /still waiting for the charger after/.test(text) ? "the battery was too low" : "other jobs held this Mac's slots", text};
   if (exit === SETUP_FAILED && r.prepare) return {result: "red", why: `could not be set up (${r.prepare})`, exit, text};
   return {result: "red", why: exit === 70 ? "a simulator was not silent (exit 70)" : `exit ${exit}`, exit, text};
 }

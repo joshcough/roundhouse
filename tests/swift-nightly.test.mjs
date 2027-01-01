@@ -11,7 +11,7 @@ import {fileURLToPath} from "node:url";
 import {tempDir} from "./helpers/temp.mjs";
 
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools");
-const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("BRIDGE_") && !k.startsWith("LIGHT_") && !k.startsWith("SWIFT_NIGHTLY") && k !== "CLAUDE_CONFIG_DIR" && k !== "NODE_TEST_CONTEXT"));
+const cleanEnv = {...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("BRIDGE_") && !k.startsWith("LIGHT_") && !k.startsWith("SWIFT_NIGHTLY") && k !== "CLAUDE_CONFIG_DIR" && k !== "NODE_TEST_CONTEXT")), LIGHT_BATTERY_CMD: "true"};
 const tmp = t => { const d = tempDir(t, "swift-nightly-test-"); return d; };
 
 // A red run's output the way swift test prints it: the failure is far from the end, under many passing lines.

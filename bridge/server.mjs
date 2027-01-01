@@ -3157,6 +3157,7 @@ async function phoneSend(a, until) {
   const cut = !!a.cut;
   let body = {ask: a.id, kind: a.kind, tool: a.tool, what: a.what, command: a.summary, reason: a.reason, repo: a.repo, worker: a.worker || "", expiresAt: until, allowable: !cut};
   if (JSON.stringify(body).length > 2600) body = {...body, command: a.summary.slice(0, 1200) + " \u2026", what: a.what.slice(0, 200), reason: a.reason.slice(0, 300), allowable: false};
+  a.phone = {cut: !body.allowable, until}; // set before the first await: the status and the push say what the phone can do with it
   const sentAt = Date.now(), rs = await PHONE.broadcast("prompt", body, {approvers: true}); // throws only when no device's message went out
   phoneSent.set(a.id, {phs: new Map(rs.map(r => [r.pid, promptHash(r.plain)])), sentAt, until, allowable: body.allowable});
 }
@@ -3828,7 +3829,7 @@ function asksSweep() {
   for (let i = grants.length - 1; i >= 0; i--) if (grants[i].expires <= now) grants.splice(i, 1);
   if (expired) { badgeChanged(); questionRowsNow(); }
 }
-const askCard = a => ({id: a.id, kind: a.kind, ...(a.waits ? {retry: true} : {}), ...(a.kind === "question" ? {} : {head: cardHead(a), ...cardButtons(a)}), tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.worker ? {worker: a.worker} : {}), ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
+const askCard = a => ({id: a.id, kind: a.kind, ...(a.waits ? {retry: true} : {}), ...(a.kind === "question" ? {} : {head: cardHead(a), ...cardButtons(a)}), tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.worker ? {worker: a.worker} : {}), ...(a.phone ? {phone: a.phone} : {}) /* to-do #4150: cut: the phone did not get the whole text, so it can only deny; until: its time to answer, epoch ms */, ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
 const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind === "question").map(askCard); }; // the new kinds: only new builds read this field
 // The ready for-you to-dos (the Lock Screen's number), cached by the file's identity (should-fix 3): the apps poll the

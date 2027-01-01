@@ -28,7 +28,7 @@ cardMulti :: QuestionCard
 cardMulti = card1 { id = "c2", questions = [ { question: "Which ones?", header: "", multi: true, options: [ { label: "A", description: "" }, { label: "B", description: "" } ] } ] }
 
 hold1 :: Hold
-hold1 = { id: "h1", kind: "permission", tool: "Bash", summary: "rm the build folder", worker: "", reason: "", retry: false, what: "Run rm -r build", head: Nothing, allow: Nothing, deny: Nothing }
+hold1 = { id: "h1", kind: "permission", tool: "Bash", summary: "rm the build folder", worker: "", reason: "", retry: false, what: "Run rm -r build", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing }
 
 on :: Step
 on = step config 0.0 (SwitchOn { cards: [], holds: [], newestNoteT: 100.0 }) idle
@@ -349,7 +349,7 @@ spec = describe "Hands-free (story #323)" do
       bargeOf r2.effects `shouldEqual` [ false ]
       speaks r2.effects `shouldEqual` [ "hh1" ]
     it "a hold is read, then hands-free ends" do
-      holdWords hold1 `shouldEqual` "Claude needs permission. Run rm -r build. Allow or deny it on the screen. Hands-free is off."
+      holdWords hold1 `shouldEqual` "Claude needs permission. Run rm -r build. See the card on the screen. Hands-free is off."
       let r = run on.model [ at 1000.0 (Holds [ hold1 ]), at 5000.0 (Spoke "hh1") ]
       r.model.phase `shouldEqual` Stopped "Allow or Deny needs your tap"
       r.effects `shouldEqual` [ End ]

@@ -40,6 +40,7 @@ import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.HandsFree as HF
+import Component.HoldHelpers (Here(..), holdHere, whyNot)
 import Bridge.NativeHelpers (CardsEvent)
 import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
@@ -424,17 +425,24 @@ render p =
       ]
   -- the plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why
   holdBody h = cardView h.id (cardTextOf h)
-  -- to-do #3071: this device can answer no card (not paired, and the bridge takes none from it): never a button that
-  -- cannot work. What was stopped and why, where it can be answered, and Leave it.
+  -- to-dos #3071, #4150: this device cannot allow this card (not paired, its text cut for the phone, or its time here
+  -- over): never a button that cannot work. What was stopped and why, where it can be answered, and Leave it; a cut one
+  -- can still be denied, in the app's sheet (signed behind Face ID).
   hold h
-    | p.app && p.cardsAt.road == "none" =
-        HH.div [ cls [ "card", "hold", "decide" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
-          [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
-          , holdBody (h { retry = false }) -- never "Let it retry?" where he cannot
-          , HH.div [ cls [ "hold-cannot" ], testId ("ai.chat.hold." <> h.id <> ".cannot") ] [ HH.text (cannotAnswer p.cardsAt.device) ]
-          , HH.div [ cls [ "card-send" ] ]
-              [ HH.button [ cls [ "deny" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HoldLeave h.id, testId ("ai.chat.hold." <> h.id <> ".leave") ] [ HH.text "Leave it" ] ]
-          ]
+    | p.app && holdHere p.cardsAt p.now h /= CanAnswer =
+        let
+          here = holdHere p.cardsAt p.now h
+          hid = "ai.chat.hold." <> h.id
+        in
+          HH.div [ cls [ "card", "hold", "decide", clsIf (here == TooLong) "part" ], testId hid, HP.id (domId ("ask:" <> h.id)) ]
+            [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
+            , holdBody (h { retry = false }) -- never "Let it retry?" where he cannot
+            , HH.div [ cls [ "hold-cannot" ], testId (hid <> ".cannot") ] [ HH.text (whyNot p.cardsAt.device here) ]
+            , HH.div [ cls [ "card-send" ] ]
+                [ if here == TooLong then HH.button [ cls [ "deny" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId (hid <> ".app") ] [ HH.text "Deny in the app" ] else HH.text ""
+                , HH.button [ cls [ "deny" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HoldLeave h.id, testId (hid <> ".leave") ] [ HH.text "Leave it" ]
+                ]
+            ]
     | p.app =
         HH.div [ cls [ "card", "hold" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
           [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
@@ -760,12 +768,6 @@ holdHead h
   | h.worker /= "" = "Agent \"" <> h.worker <> "\" asks to use " <> h.tool
   | h.tool == "ExitPlanMode" = "Claude asks you to approve its plan"
   | otherwise = "Claude asks to use " <> h.tool
-
--- | To-do #3071: the line on a card this device cannot answer (the app's own sheet says the same: BridgeChat AskCard.cannot).
-cannotAnswer :: String -> String
-cannotAnswer device =
-  let d = if device == "" then "device" else device
-  in "This " <> d <> " isn't paired, so it can't allow this. Answer it on the Mac, or pair this " <> d <> ": on the Mac's board open Settings, Connection, Pair a device. \"Leave it\" only hides this card here."
 
 -- | The card's buttons: the bridge's words (cardtext.mjs cardButtons), else these (an older bridge). The board's Allow
 -- | opens a confirmation on the Mac, so it gets "…".

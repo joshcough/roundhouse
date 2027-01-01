@@ -917,13 +917,14 @@ struct BoardShellView: View {
     }
 
     /// The board's Leave it, on a card this device cannot answer: put away here, as the app's own Leave it. Nothing is
-    /// decided, so it is taken only while there is nowhere to decide.
+    /// decided, so it is taken only for a card that cannot be allowed here (not paired, too long, or too late; to-do #4150).
     private func leaveCard(_ id: String) {
         Task { @MainActor in
             let m = model.monitor
             if !m.asks.contains(where: { $0.id == id }) { await m.tick() }
-            guard RelayBoard.cardRoad(m) == .none, let card = m.asks.first(where: { $0.id == id }) else { return }
+            guard let card = m.asks.first(where: { $0.id == id }), RelayBoard.cannotAllow(card, m) else { return }
             m.hide(card)
+            link.putAway(id)
         }
     }
 

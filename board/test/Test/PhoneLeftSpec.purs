@@ -64,5 +64,5 @@ spec = describe "phone leftovers (#2017)" do
           , "Claude asks to use Worker \"x\""
           ]
     it "the card draws the bridge's head in those words" do
-      holdHead { id: "a", kind: "permission", tool: "Bash", summary: "", worker: "Piano build", reason: "", retry: false, what: "", head: Just "Worker \"Piano build\" asks to use Bash", allow: Nothing, deny: Nothing }
+      holdHead { id: "a", kind: "permission", tool: "Bash", summary: "", worker: "Piano build", reason: "", retry: false, what: "", head: Just "Worker \"Piano build\" asks to use Bash", allow: Nothing, deny: Nothing, phone: Nothing }
         `shouldEqual` "Agent \"Piano build\" asks to use Bash"

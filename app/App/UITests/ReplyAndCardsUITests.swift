@@ -223,6 +223,76 @@ final class ReplyAndCardsUITests: XCTestCase {
         XCTAssertFalse(app.id(BridgeChatID.askAllow).exists)
     }
 
+    // MARK: #4150
+
+    private func sealed(_ prompt: [String: Any]) throws -> String {
+        try PhoneRelay.seal(SymmetricKey(data: Data(repeating: 7, count: 32)), .toPhone,
+                            Data(PhoneRelay.json(["v": 1, "type": "prompt", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": prompt]).utf8))
+    }
+    private func card(_ id: String, what: String, command: String, cut: Bool, left: Double) -> [String: Any] {
+        ["id": id, "kind": "blocked", "tool": "Bash", "summary": command, "what": what, "reason": "It writes outside this project", "worker": "Shop tests", "retry": true,
+         "head": "Worker \"Shop tests\" was refused", "allow": "Retry", "deny": "Leave it", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000,
+         "phone": ["cut": cut, "until": Date().timeIntervalSince1970 * 1000 + left * 1000] as [String: Any]]
+    }
+    private static let long = "cd ~/shop && cat > Tests/CartTests.swift <<'EOF'\n" + (1...24).map { "func testCart\($0)() { XCTAssertEqual(Cart(\($0)).total, \($0)) }" }.joined(separator: "\n").prefix(950) + " \u{2026} (10000 more characters not shown)"
+
+    /// A card whose text was cut for the phone: no Allow anywhere, why in words, Deny in the sheet, and Leave it clears it.
+    func testACardTooLongForThePhonePromisesNoAllow() throws {
+        stub.setAskCards([card("ask-long", what: "Write the cart tests", command: Self.long, cut: true, left: 280)])
+        stub.setRelayMessages("uitest-phone", [try sealed(["ask": "ask-long", "kind": "blocked", "tool": "Bash", "what": "Write the cart tests", "command": Self.long,
+            "reason": "It writes outside this project", "repo": "shop", "worker": "Shop tests", "expiresAt": PhoneRelay.nowMs() + 280_000, "allowable": false])])
+        let app = launch(pairing: stub.url)
+        let bar = app.id("shell.cards"), leave = app.webViews.buttons["Leave it"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 15), "the button")
+        XCTAssertTrue(leave.waitForExistence(timeout: 15), "Leave it on the card in Chat")
+        Thread.sleep(forTimeInterval: 8)   // the relay's prompt is in too
+        XCTAssertTrue(bar.label.contains("1 card for the Mac"), bar.label)
+        XCTAssertFalse(app.webViews.buttons["Allow or deny in the app"].firstMatch.exists)
+        XCTAssertTrue(web(app, "Only the start of this reaches this").exists, "why")
+        shot("card-long-chat")
+        app.webViews.buttons["Deny in the app"].firstMatch.tap()
+        XCTAssertTrue(app.id("phone.tooLong").waitForExistence(timeout: 15), "why, in the sheet")
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.isHittable, "on screen, under a text folded to a few lines")
+        XCTAssertTrue(app.id("phone.showAll").isHittable)
+        XCTAssertFalse(app.buttons["Allow"].firstMatch.exists, "no Allow that cannot work")
+        Thread.sleep(forTimeInterval: 1)
+        shot("card-long-sheet")
+        app.id("phone.showAll").tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("card-long-sheet-open")
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        shot("card-long-sheet-end")
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.isHittable, "reached by a scroll")
+        app.id("phone.leave").tap()
+        app.buttons["Done"].firstMatch.tap()
+        waitFor("gone from the bar and from Chat") { !bar.exists && !leave.exists }
+        XCTAssertTrue(stub.askDecisions.isEmpty, "nothing was decided")
+    }
+
+    /// Its time on the phone is over, beside a short one that can be answered: only the short one is counted and promised.
+    func testACardPastItsTimeSaysSoBesideOneThatWorks() throws {
+        stub.setAskCards([card("ask-late", what: "Publish the next version", command: "npm publish --tag next", cut: false, left: -60),
+                          card("ask-short", what: "Delete the build folder", command: "rm -r build", cut: false, left: 280)])
+        stub.setRelayMessages("uitest-phone", [try sealed(["ask": "ask-short", "kind": "blocked", "tool": "Bash", "what": "Delete the build folder", "command": "rm -r build",
+            "reason": "It writes outside this project", "repo": "shop", "worker": "Shop tests", "expiresAt": PhoneRelay.nowMs() + 280_000, "allowable": true])])
+        let app = launch(pairing: stub.url)
+        let bar = app.id("shell.cards")
+        XCTAssertTrue(bar.waitForExistence(timeout: 15), "the button")
+        XCTAssertTrue(web(app, "Your time to answer on this").waitForExistence(timeout: 15), "why")
+        Thread.sleep(forTimeInterval: 8)
+        XCTAssertTrue(bar.label.contains("1 card: Allow or Deny"), bar.label)
+        XCTAssertEqual(app.webViews.buttons.matching(NSPredicate(format: "label == %@", "Allow or deny in the app")).count, 1, "the short one only")
+        shot("card-late-chat")
+        bar.tap()
+        XCTAssertTrue(app.buttons["Allow"].firstMatch.waitForExistence(timeout: 15), "the short one's")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Allow")).count, 1)
+        XCTAssertTrue(app.id(BridgeChatID.askCannot).label.contains("is over"), app.id(BridgeChatID.askCannot).label)
+        XCTAssertFalse(app.id(BridgeChatID.askAllow).exists)
+        Thread.sleep(forTimeInterval: 1)
+        shot("card-late-sheet")
+    }
+
     /// Not paired: nothing that cannot work, the reason and the way out in words, and Leave it.
     func testNotPairedSaysWhereToAnswer() {
         setCard()

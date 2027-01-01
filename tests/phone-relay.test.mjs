@@ -366,8 +366,20 @@ test("ON: pairing needs the code typed at the Mac; then a card reaches the relay
   await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", phone.answer(p2, "deny")));
   assert.equal((await until(async () => { const j = await b.card("phone-card-0002"); return j.status !== "open" && j; })).decision, "deny");
 
+  // the status says what the phone can do with each card (to-do #4150): whole, or cut, and until when
+  const phoneOf = async id => (await b.keyed("GET", "/v1/status")).json.asks.find(a => a.id === id).phone;
+  await b.ask("phone-card-0005");
+  const whole = await phoneOf("phone-card-0005");
+  assert.equal(whole.cut, false); assert.ok(whole.until > Date.now() && whole.until <= Date.now() + R.PHONE_TTL_MS + 1000);
+
+  // a text of at most 1000 letters that still does not fit one relay message (a quote is two letters there): cut too
+  await b.ask("phone-card-0006", {summary: '"'.repeat(900), reason: '"'.repeat(900)});
+  assert.equal(R.open(phone.ch.key, "to-phone", relay.messages(phone.ch.toPhone).at(-1)).env.body.allowable, false);
+  assert.equal((await phoneOf("phone-card-0006")).cut, true, "the status follows what was sent");
+
   // a cut text is shown but never allowable
-  await b.ask("phone-card-0003", {summary: "z".repeat(1500)});
+  await b.ask("phone-card-0003", {summary: "z".repeat(11000)});
+  assert.equal((await phoneOf("phone-card-0003")).cut, true);
   const p3 = R.open(phone.ch.key, "to-phone", relay.messages(phone.ch.toPhone).at(-1));
   assert.equal(p3.env.body.ask, "phone-card-0003"); assert.equal(p3.env.body.allowable, false);
   await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", phone.answer(p3, "allow")));

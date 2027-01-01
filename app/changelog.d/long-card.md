@@ -1,0 +1,1 @@
+- A card that is too long to read on the phone, or whose time there is over, says so and where it can be allowed; it has Deny (long) and Leave it instead of a greyed Allow, and the strip says "1 card for the Mac" (to-do #4150).

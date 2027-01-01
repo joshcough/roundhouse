@@ -7,12 +7,14 @@ module Test.PhoneCardsSpec where
 
 import Prelude
 
-import Bridge.Types.Status (QuestionCard)
+import Bridge.NativeHelpers (CardsEvent)
+import Bridge.Types.Status (Hold, QuestionCard, decodeHold)
 import Bridge.Types.Thread (ThreadRow(..))
 import Bridge.Types.Todo (Todo, decodeTodo)
 import Component.CardsHelpers (answeredText)
 import Component.ChatHelpers (Item(..), ReplyRows, answeredWords, items, localTraces, questionQuote, quoteShown, replyChip, replyOf)
 import Component.ConnHelpers (connWordsShown)
+import Component.HoldHelpers (Here(..), holdHere, holdsWords, whyNot)
 import Component.NoteQuestions (QLook(..), noteQuestions)
 import Component.Outbox (Outgoing, answerOf, queuedAnswers, sendNoteOf)
 import Data.Argonaut.Core (fromString)
@@ -45,15 +47,46 @@ traceOf = case _ of
   Trace x -> Just x.text
   _ -> Nothing
 
+at :: String -> CardsEvent
+at road = { road, device: "iPhone", left: [] }
+
+holdOf :: String -> Maybe Hold
+holdOf phone = hush (jsonParser ("""{"id": "ask-1", "kind": "blocked", "tool": "Bash", "summary": "ls", "what": "List", "retry": true""" <> phone <> "}")) >>= decodeHold
+
 spec :: Spec Unit
 spec = describe "phone cards (#2005)" do
+  describe "what the phone can do with a card that asks for permission (#4150)" do
+    let
+      here road now phone = map (holdHere (at road) now) (holdOf phone)
+      whole = """, "phone": {"cut": false, "until": 5000}"""
+      cut = """, "phone": {"cut": true, "until": 5000}"""
+    it "a whole one is answered here; a cut one never allowed; one past its time is the Mac's, cut or not" do
+      here "paired" 4000.0 whole `shouldEqual` Just CanAnswer
+      here "paired" 4000.0 cut `shouldEqual` Just TooLong
+      here "paired" 5001.0 whole `shouldEqual` Just TimeOver
+      here "paired" 5001.0 cut `shouldEqual` Just TimeOver
+    it "an older bridge says nothing of the phone: as before; off the paired approvals the limits do not count" do
+      here "paired" 4000.0 "" `shouldEqual` Just CanAnswer
+      here "direct" 9000.0 cut `shouldEqual` Just CanAnswer
+      here "none" 4000.0 whole `shouldEqual` Just NotPaired
+    it "the header counts only what can be allowed here, and promises nothing for the rest" do
+      holdsWords [ CanAnswer ] `shouldEqual` "1 card to allow or deny"
+      holdsWords [ CanAnswer, TooLong, CanAnswer ] `shouldEqual` "2 cards to allow or deny"
+      holdsWords [ TooLong ] `shouldEqual` "1 card for the Mac"
+      holdsWords [ TooLong, TimeOver ] `shouldEqual` "2 cards for the Mac"
+      holdsWords [ NotPaired ] `shouldEqual` "1 card waiting"
+    it "the card says why in words" do
+      whyNot "iPhone" TooLong `shouldEqual` "Only the start of this reaches this iPhone, so it can be allowed on the Mac only. \"Leave it\" only hides this card here."
+      whyNot "iPhone" TimeOver `shouldEqual` "Your time to answer on this iPhone is over. Answer it on the Mac. \"Leave it\" only hides this card here."
+      whyNot "" CanAnswer `shouldEqual` ""
   describe "an answered card leaves a line" do
     it "the bridge's routine \"Answered: …\" note is a line in the log (what he answered); other routine notes stay hidden" do
       let its = items 0.0 5000.0 [ note 1 1000.0 "Got it (#12)." true, note 2 2000.0 "Answered: Which colour? \x2192 Gold" true, note 3 3000.0 "Done." false ]
       mapMaybe traceOf its `shouldEqual` [ "Answered: Gold \x00B7 Which colour?" ]
-      (its # mapMaybe case _ of
+      ( its # mapMaybe case _ of
           Theirs x -> Just x.text
-          _ -> Nothing) `shouldEqual` [ "Done." ]
+          _ -> Nothing
+      ) `shouldEqual` [ "Done." ]
       map replyOf (mapMaybe (\i -> traceOf i <#> const i) its) `shouldEqual` [ Nothing ]
     it "the board's own words for its answer match the bridge's note, several questions joined" do
       answeredText card (M.singleton 0 [ "Gold" ]) `shouldEqual` "Answered: Which colour? \x2192 Gold"
@@ -106,6 +139,7 @@ spec = describe "phone cards (#2005)" do
   describe "an option tapped with the bridge away waits in the queue" do
     let
       a = { key: 4, id: 30, option: "Gold", question: "Which colour?", reply: fromString "r", at: 1000.0 }
+
       queued :: Array Outgoing
       queued = catMaybes [ answerOf a [] ]
     it "it is a message in the queue: the option's words, replying to the question's row, with the question as its chip" do

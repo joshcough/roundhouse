@@ -180,6 +180,13 @@ that may not go is answered 403 on the phone and sent nowhere):
   sheet lead to the same place, and count a card once: on the relay, Device approvals; on the Mac's address, the bridge's
   own cards when it names a `decideUrl`, else Device approvals on a paired device. A device with neither offers no Allow
   or Retry: the card says what was stopped, where it can be answered, and Leave it puts it away on that device only.
+- **A card the phone cannot allow** (to-do #4150). The status says for each card sent to a phone what it can do there:
+  `phone: {cut, until}`. `cut`: the whole text did not fit one prompt, so the phone may only deny it; `until`: the end of
+  its 5 minutes on the phone. On a device that answers in Device approvals the card then shows no Allow: it says that it
+  is too long to read there, or that the time is over, and that the Mac can allow it. A cut card keeps Deny (in the
+  sheet, signed), a late one has Leave it only. The strip and the board's header count only the cards that can be
+  allowed there, else they say "1 card for the Mac". The words change nothing in who may approve: the bridge refuses an
+  Allow of a cut prompt whatever the phone shows.
 - **Question cards** are answered on the board, as on a direct connection (`POST /v1/asks/<id>`, never a decision).
 - **Dictation.** Apple's words show while he speaks, as always; the Mac's Whisper pass works too: the probe
   (`GET /v1/jobs`), the person's own words (`GET /v1/transcribe/words`), the clip (`POST /v1/transcribe`, in pieces like a picture, type `application/x-nr-dictation`, at most
@@ -267,7 +274,8 @@ iOS shows Face ID only to an app in front, so a button that runs in the backgrou
 `NR_ASK_APP`'s buttons open the app (Allow also asks for the device to be unlocked first): the app comes up on that card's
 profile, opens the cards sheet on that card and starts the answer you pressed at once, so Face ID is the only step left.
 If the card has not come through the relay within 15 s, the sheet says it was already answered or expired; a card whose
-text was cut can only be denied there, as in the list. A device that reaches the bridge directly keeps `NR_ASK`, decided
+text was cut for the phone comes without the two buttons and says that the Mac can allow it (to-do #4150; they exist only
+as a pair): a tap opens the cards sheet, where it can be denied. A device that reaches the bridge directly keeps `NR_ASK`, decided
 in the background on the decision listener, as before. Nothing about what may approve changes: every answer is still
 signed by the approve key behind Face ID and bound to the exact prompt the device received.
 

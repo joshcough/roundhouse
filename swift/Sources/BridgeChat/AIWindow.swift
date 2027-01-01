@@ -606,6 +606,11 @@ struct AIWindowContent: View {
         } else { tall }
     }
 
+    /// The ⋯ menu's row for the status strip and its Recent list: it says what a tap does, so both states can be read (a ✓ said one).
+    static func recentRow(open: Bool, toggle: @escaping () -> Void) -> ChatMenuRow {
+        ChatMenuRow(open ? "Hide recent activity" : "Show recent activity", systemImage: "clock.arrow.circlepath", action: toggle).accessibilityIdentifier(BridgeChatID.recent)
+    }
+
     private static let termModels = [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable")]
 
     private var prefsOffered: Bool { tab == .terminal && model.terminalOffered }
@@ -623,8 +628,7 @@ struct AIWindowContent: View {
                 }
                 if model.monitor.caps.bridge {
                     if prefsOffered { ChatMenuDivider() }
-                    ChatMenuRow("Recent activity", checked: recentOpen) { recentOpen.toggle() }
-                        .accessibilityIdentifier(BridgeChatID.recent)
+                    Self.recentRow(open: recentOpen) { recentOpen.toggle() }
                 }
                 if let open = model.host.openAccounts ?? model.host.serverSettings {
                     ChatMenuDivider()

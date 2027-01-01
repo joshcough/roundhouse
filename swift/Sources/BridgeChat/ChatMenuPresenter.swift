@@ -27,9 +27,9 @@ import UIKit
         ]
     }
 
-    /// `held`: the thing the menu is about, when no button says so: it stays bright, with a ring, while the rest is dimmed.
-    /// `anchor`: in `source`'s window. `textSize`: the button's own. An empty menu does not open. `closed` runs when it is gone, picked or not.
-    func open(from source: UIView, anchor: CGRect, held: CGRect? = nil, trailing: Bool = false, textSize: DynamicTypeSize, closed: (() -> Void)? = nil, content: @escaping () -> [ChatMenuItem]) {
+    /// `ring`: around the thing the menu is about, when no button says so: it stays bright, with a ring, while the rest is dimmed; `finger`:
+    /// where it was held. `button`: what the menu hangs from else. All in `source`'s window. `textSize`: the button's own. An empty menu does not open. `closed` runs when it is gone, picked or not.
+    func open(from source: UIView, button: CGRect, ring: CGRect? = nil, finger: CGPoint? = nil, trailing: Bool = false, textSize: DynamicTypeSize, closed: (() -> Void)? = nil, content: @escaping () -> [ChatMenuItem]) {
         guard model == nil, let under = source.window, let scene = under.windowScene else { return }
         let m = ChatMenuModel(content: content)
         guard !m.lines.isEmpty else { return }
@@ -46,7 +46,7 @@ import UIKit
         w.overrideUserInterfaceStyle = .dark
         w.accessibilityViewIsModal = true
         w.rootViewController = MenuController(model: m, size: under.bounds.size, status: scene.statusBarManager,
-                                              root: AnyView(ChatMenuLayer(model: m, anchor: anchor, held: held, trailing: trailing, bounds: bounds, scale: scale)))
+                                              root: AnyView(ChatMenuLayer(model: m, button: button, ring: ring, finger: finger, trailing: trailing, bounds: bounds, scale: scale)))
         m.onClose = { [weak self] action in self?.close(then: action) }
         model = m; window = w; self.closed = closed
         if typing { w.isHidden = false }   // the on-screen keyboard stays up, as under a system menu
@@ -142,6 +142,8 @@ final class ChatMenuProbe: UIView, UIGestureRecognizerDelegate {
     var active = true, trailing = false
     var content: () -> [ChatMenuItem] = { [] }
     var closed: (() -> Void)?
+    /// The row this is a part of (`chatMenuRow`): the ring goes around all of it.
+    var mark: ChatMenuMark?
     /// The text size around the button: the chat has its own setting.
     var textSize = DynamicTypeSize.large
 
@@ -181,8 +183,22 @@ final class ChatMenuProbe: UIView, UIGestureRecognizerDelegate {
     func open(at finger: CGPoint? = nil) {
         guard let w = window else { return }
         let f = convert(bounds, to: w)
-        let anchor = use == .held ? finger.map { ChatMenuPlacement.anchor(held: f, at: $0) } ?? f : f
-        ChatMenuPresenter.shared.open(from: self, anchor: anchor, held: use == .held ? f : nil, trailing: trailing, textSize: textSize, closed: closed, content: content)
+        var ring: CGRect?
+        if use == .held {
+            let row = mark?.view.flatMap { $0.window === w ? $0 : nil }
+            ring = ChatMenuPlacement.ring(held: row.map { $0.convert($0.bounds, to: w) } ?? f, wholeRow: row != nil, visible: shownPart(of: w))
+        }
+        ChatMenuPresenter.shared.open(from: self, button: f, ring: ring, finger: finger, trailing: trailing, textSize: textSize, closed: closed, content: content)
+    }
+
+    /// The part of the window its list shows: what is scrolled under a header or the list's end is not ringed.
+    private func shownPart(of w: UIWindow) -> CGRect {
+        var r = w.bounds, v = superview
+        while let u = v, u !== w {
+            if u is UIScrollView { r = r.intersection(u.convert(u.bounds, to: w)) }
+            v = u.superview
+        }
+        return r
     }
 
     // only a touch on this button, and only when nothing (a window of the app, a panel, a sheet) lies over it here

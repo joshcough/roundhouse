@@ -11,7 +11,33 @@ import SwiftUI
     #endif
 }
 
+/// A list's row, for a menu held open on a part of it.
+@MainActor final class ChatMenuMark: ObservableObject {
+    #if canImport(UIKit)
+    weak var view: UIView?
+    #endif
+}
+private struct ChatMenuMarkKey: EnvironmentKey { static let defaultValue: ChatMenuMark? = nil }
+private extension EnvironmentValues {
+    var chatMenuMark: ChatMenuMark? { get { self[ChatMenuMarkKey.self] } set { self[ChatMenuMarkKey.self] = newValue } }
+}
+private struct MarkedRow: ViewModifier {
+    @StateObject private var mark = ChatMenuMark()
+    func body(content: Content) -> some View {
+        #if canImport(UIKit)
+        content.environment(\.chatMenuMark, mark).background { MarkView(mark: mark).accessibilityHidden(true) }
+        #else
+        content
+        #endif
+    }
+}
+
 #if canImport(UIKit)
+private struct MarkView: UIViewRepresentable {
+    let mark: ChatMenuMark
+    func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; v.backgroundColor = .clear; mark.view = v; return v }
+    func updateUIView(_ v: UIView, context: Context) { mark.view = v }
+}
 private struct ProbeView: UIViewRepresentable {
     let handle: ChatMenuHandle
     let use: ChatMenuProbe.Use
@@ -20,10 +46,11 @@ private struct ProbeView: UIViewRepresentable {
     var closed: (() -> Void)?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.chatMenuMark) private var mark
 
     func makeUIView(context: Context) -> ChatMenuProbe { let v = ChatMenuProbe(); set(v); return v }
     func updateUIView(_ v: ChatMenuProbe, context: Context) { set(v) }
-    private func set(_ v: ChatMenuProbe) { v.use = use; v.content = content; v.active = enabled; v.closed = closed; v.textSize = textSize; v.trailing = trailing; handle.probe = v }
+    private func set(_ v: ChatMenuProbe) { v.use = use; v.content = content; v.active = enabled; v.closed = closed; v.textSize = textSize; v.trailing = trailing; v.mark = mark; handle.probe = v }
 }
 #endif
 
@@ -105,6 +132,8 @@ private struct HeldMenu: ViewModifier {
 extension View {
     /// SwiftUI's `.contextMenu`: a hold or a right-click opens it. No items = nothing opens.
     func chatContextMenu(@ChatMenuBuilder _ items: @escaping () -> [ChatMenuItem]) -> some View { modifier(HeldMenu(items: items)) }
+    /// A list's row that opens a menu when a part of it is held: the ring then goes around the whole row, its circle and buttons too.
+    func chatMenuRow() -> some View { modifier(MarkedRow()) }
 }
 
 /// SwiftUI's `Picker` in its menu style: a box with the value and a ▾. A form's row, the title at the left.

@@ -55,11 +55,11 @@ struct LaneControls: View {
         let l = lanes.layout
         HStack(spacing: 0) {
             ChatMenu(trailing: true) {
-                ChatMenuRow("Move left", systemImage: "arrow.left") { lanes.move(lane, right: false) }
-                    .disabled(Lanes.move(l, lane, right: false) == l)
+                ChatMenuRow("Move left", systemImage: "arrow.left") { lanes.move(lane, right: false, available: available) }
+                    .disabled(Lanes.move(l, lane, right: false, available: available) == l)
                     .accessibilityIdentifier(LanesID.moveLeft(lane))
-                ChatMenuRow("Move right", systemImage: "arrow.right") { lanes.move(lane, right: true) }
-                    .disabled(Lanes.move(l, lane, right: true) == l)
+                ChatMenuRow("Move right", systemImage: "arrow.right") { lanes.move(lane, right: true, available: available) }
+                    .disabled(Lanes.move(l, lane, right: true, available: available) == l)
                     .accessibilityIdentifier(LanesID.moveRight(lane))
                 ChatMenuRow("Default width", systemImage: "arrow.uturn.backward") { lanes.resetWidth(lane) }
                     .disabled(l.widths[lane] == nil)

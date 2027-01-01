@@ -65,7 +65,7 @@ final class LanesTests: XCTestCase {
                 switch a["do"] as? String {
                 case "hide": got = Lanes.hide(l, try XCTUnwrap(lane), available: lanes(a["available"]))
                 case "show": got = Lanes.show(l, try XCTUnwrap(lane))
-                case "move": got = Lanes.move(l, try XCTUnwrap(lane), right: a["dir"] as? String == "right")
+                case "move": got = Lanes.move(l, try XCTUnwrap(lane), right: a["dir"] as? String == "right", available: lanes(a["available"]))
                 case "wide": got = Lanes.wide(l, window: num(a["window"]))
                 case "resetWidth": got = Lanes.resetWidth(l, try XCTUnwrap(lane))
                 case "drag":

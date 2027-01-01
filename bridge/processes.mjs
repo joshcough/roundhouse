@@ -161,9 +161,13 @@ export function familyOf(rec, procs, seenKids = []) {
 
 // GET /v1/processes: {at, graceMs, quietMs, processes: [...]}, the plain records with what is known of each. simUp(rec):
 // is that simulator still in the boot the record names?
+// waits(row): does the board call that background job a wait (agents.mjs jobWaits; handed in, the hook loads this file at
+// every call)? The runner's record of such a job (its log is in the job's command) is quiet by nature. A test it starts
+// through light.sh has a record of its own, which is judged.
 // `last`: the last line of its output, when the record (or the one it runs under) names a log of its own.
-export function processesView(dir, {procs, box, now = Date.now(), graceMs = PROCESS_GRACE_MS, quietMs = PROCESS_QUIET_MS, simUp = simUpDefault, lastOf = () => ""}) {
+export function processesView(dir, {procs, box, now = Date.now(), graceMs = PROCESS_GRACE_MS, quietMs = PROCESS_QUIET_MS, simUp = simUpDefault, lastOf = () => "", waits = () => false}) {
   const records = recordsRead(dir), seen = readObj(path.join(dir, SEEN_FILE)), calls = callsRead(dir), line = lineRead(dir, procs), out = [], pids = new Set();
+  const waitLogs = rowsOf(box).filter(a => a.task && a.task.cmd && waits(a)).map(a => a.task.cmd.split(/[\s"'=]+/));
   for (const r of records) {
     const s = seen[r.id] || {}, up = r.udid ? simUp(r) : isSame(procs, r.pid, r.start), family = r.udid ? [] : familyOf(r, procs, s.kids);
     if (!up && !family.length) continue; // over
@@ -172,7 +176,7 @@ export function processesView(dir, {procs, box, now = Date.now(), graceMs = PROC
     const kid = records.some(x => x.parent === r.id && (x.udid ? simUp(x) : isSame(procs, x.pid, x.start)));
     const state = !up ? "left" : r.state, began = r.began || (r.udid ? r.asked : 0);
     const outAt = Math.max(s.outAt || 0, r.log ? mtime(r.log) : 0, r.slot ? mtime(path.join(dir, r.slot, "out")) : 0) || 0;
-    const judged = r.kind === "test" && state !== "waiting" && !kid && !WAIT_LOOP.test(r.cmd) && s.cpuAt; // a server or simulator is quiet by nature; a wait is on its own child
+    const judged = r.kind === "test" && state !== "waiting" && !kid && !WAIT_LOOP.test(r.cmd) && !(r.log && !r.slot && waitLogs.some(w => w.includes(r.log))) && s.cpuAt; // a server or simulator is quiet by nature; a wait is on its own child
     const since = judged ? Math.max(began, s.cpuAt, Math.min(outAt, now)) : 0;
     const over = r.log ? r : records.find(x => x.id === r.parent && x.log), last = over && !r.udid ? lastOf(over.log) : "", name = r.udid ? simName(r) : "";
     out.push({id: r.id, known: true, kind: r.kind, state, pid: r.pid || null, cmd: r.cmd, cwd: r.cwd, lane: r.lane, slot: r.slot, ...(w ? {place: w.place, why: w.why} : {}), askedAt: r.asked || null, startedAt: began || null,

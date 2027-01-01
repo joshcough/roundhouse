@@ -1049,16 +1049,30 @@ export const stallTool = what => { const m = /^([\w.-]{1,60})(?::|$)/.exec(Strin
 // and the newest output or event of its own live background work.
 export function lifeOf(box, a, facts) {
   let t = Math.max(+a.lastAt || 0, +a.startedAt || 0, +a.statusAt || 0, a.progress ? +a.progress.at || 0 : 0, +(facts && typeof facts.commitAt === "function" ? facts.commitAt(a) : 0) || 0);
-  if (box) for (const x of [...box.agents, ...box.young]) if (x !== a && sameRun(x) && !serviceRow(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) t = Math.max(t, x.task ? jobLife(x) : +x.lastAt || 0);
+  if (box) for (const x of [...box.agents, ...box.young]) if (sameRun(x) && !serviceRow(x) && ownWork(a, x)) t = Math.max(t, x.task ? jobLife(x) : +x.lastAt || 0);
+  return Math.max(t, ownEndAt(box, a));
+}
+// Whether x is a's own background work: a job or helper it started.
+const ownWork = (a, x) => x !== a && (x.parent === a.id || (!!a.aka && x.parent === a.aka) || (Array.isArray(a.bg) && a.bg.includes(x.id)));
+// When the newest of a's own jobs or helpers was seen to end, or 0 (to-do #4191: its end should wake the worker, which
+// gets the usual quiet time from then on). stateAt, not endedAt: a silent job's endedAt is its last output, hours ago.
+// Never work that only ended because this row did.
+function ownEndAt(box, a) {
+  let t = 0;
+  if (box) for (const x of [...(box.agents || []), ...(box.young || [])]) if (finished(x) && !serviceRow(x) && x.ended !== WHY.parent && x.ended !== WHY.owner && ownWork(a, x)) t = Math.max(t, +x.stateAt || 0);
   return t;
 }
+// A worker's own quiet clock: none while a job or helper of its own lives (the reconcile ends a job whose process is
+// gone, and the 6 h rule one that nothing vouches for, so this never lasts for ever), else its last sign of life or the
+// end of its own work.
+const ownQuiet = (box, a, now, jobs = false) => now - Math.max(lifeAt(a), ownEndAt(box, a)) >= AGENT_QUIET_MS && !liveChildOf(box, a, jobs);
 // A live row this agent started (a job, a Monitor, a helper agent), or null (to-do #1054: an agent waiting on one is not
 // silent; the child itself says whether it is stuck). Never a service (issue #435, the Fable review): a server it left up
 // runs on by design, so a worker whose only live child is its server can still be silent, and Stuck.
 const serviceRow = x => !!(x && x.task && x.task.service);
-export function liveChildOf(box, a) {
+export function liveChildOf(box, a, jobs = false) { // jobs: only its background jobs
   if (!box || !a) return null;
-  return [...(box.agents || []), ...(box.young || [])].find(x => x !== a && sameRun(x) && !serviceRow(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) || null;
+  return [...(box.agents || []), ...(box.young || [])].find(x => sameRun(x) && !serviceRow(x) && (x.task || !jobs) && ownWork(a, x)) || null;
 }
 const childName = x => (x.task ? jobWaitOn(null, x) : "") || cleanText(x.label, 60, true) || (x.task ? "its job" : "its helper");
 // A job's last sign of life: its start, or the last time its output's last lines changed (task.outAt, agentsTasksPoll);
@@ -1161,7 +1175,7 @@ export function jobQuietSince(a, now = Date.now()) {
   return out && now - out >= AGENT_STUCK_MS ? out : 0;
 }
 // A job that waits on something outside (a CI run, another job) polls: its CPU says nothing (to-do #405 stays as it was).
-const jobWaits = a => !!(a.task && (waitKeyOf(a.task.cmd) || /^(?:Wait|Poll|Block)/i.test(String(a.label || ""))));
+export const jobWaits = a => !!(a.task && (waitKeyOf(a.task.cmd) || /^(?:Wait|Poll|Block)/i.test(String(a.label || ""))));
 // ps -axo pid=,ppid=,time=[,command=] as Map pid → {ppid, cpu (seconds), command?} (the command: bridge/lockwaits.mjs). time: macOS "12:34.56", Linux "[D-]HH:MM:SS".
 export function psParse(text) {
   const m = new Map();
@@ -1808,7 +1822,8 @@ export function agentsSweep(box, now = Date.now()) {
   for (const a of box.agents) {
     if (a.state === "queued" && a.hb === "post") { a.state = "done"; a.endedAt = +a.stateAt || now; stampFinish(a, +a.stateAt || now); a.rev = ++box.last; changed = true; } // a row queued by hand after its report was delivered (before agentsApply kept it done)
     if (a.pending && !pendingLive(a, now)) { a.lapsed = a.pending; a.lapsedAt = now; delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; } // the row says it lapsed (story #151) until the next tap or state
-    if ((a.auto || a.aka || a.progress) && !a.task && sameRun(a) && !a.quietAt && now - (+a.lastAt || +a.startedAt || now) >= AGENT_QUIET_MS) { a.quietAt = now; a.rev = ++box.last; changed = true; } // waiting too (#1702): a dead build never wakes its agent
+    if ((a.auto || a.aka || a.progress) && !a.task && sameRun(a) && !a.quietAt && lifeAt(a) > 0 && ownQuiet(box, a, now, true)) { a.quietAt = now; a.rev = ++box.last; changed = true; } // waiting too (#1702): a dead build never wakes its agent
+    else if (a.quietAt && !a.task && sameRun(a) && liveChildOf(box, a, true)) { delete a.quietAt; a.rev = ++box.last; changed = true; } // its own job lives: it waits (to-do #4191)
     // a card past its time (unanswered, or lost in a restart): on a live row it is the terminal prompt it fell back to,
     // never nothing (to-do #176: an unanswered permission stays listed until it is answered or the worker ends)
     if (a.ask && now >= (+a.ask.expiresAt || 0)) {
@@ -1935,7 +1950,21 @@ export function agentsReconcileNeeds(box) {
   // live agent rows (not jobs): the server reads their Claude Code transcript's end and meta file (agentEnd below)
   const agents = [...rows, ...[...(box.agents || []), ...(box.young || [])].filter(stoppedEarly)].filter(a => !a.task && a.session && ID_RE.test(String(a.session))).map(a => ({id: a.id, agentId: a.aka || a.id, session: a.session})); // stoppedEarly: the backstop (to-do #990)
   const awaits = [...new Set(rows.map(a => orphanOut(box, a)).filter(Boolean).map(w => w.out))]; // the output files wait loops watch (orphanMark)
-  return {outs, pids, agents, awaits};
+  const lost = [...new Set(wronglyEnded(box).flatMap(w => w.jobs.map(x => x.task.out)))];
+  return {outs, pids, agents, awaits, lost};
+}
+// Workers the quiet rule ended (WHY.quiet) whose jobs ended only with them (WHY.parent), for as long as their to-do stays
+// started (todos.mjs WORK_GUESS_MS): a job of theirs whose output a process still holds proves the end wrong (to-do
+// #4191), and the reconcile gives both rows back. [{a, jobs}]
+const WRONG_END_MS = 6 * 60 * 60 * 1000;
+function wronglyEnded(box, now = Date.now()) {
+  const rows = [...(box.agents || []), ...(box.young || [])], out = [];
+  for (const a of rows) {
+    if (a.task || a.state !== "stopped" || a.stopBy !== "auto" || a.stateBy !== "auto" || a.ended !== WHY.quiet || now - finishTime(a) >= WRONG_END_MS) continue;
+    const jobs = rows.filter(x => x.task && x.task.out && !x.task.service && x.state === "stopped" && x.ended === WHY.parent && ownWork(a, x));
+    if (jobs.length) out.push({a, jobs});
+  }
+  return out;
 }
 // An agent's end as its Claude Code files tell it (2026-12-11: a worker that died on "Login expired" showed Working):
 // <config dir>/projects/<project>/<session>/subagents/agent-<id>.jsonl, whose last line is an API error message
@@ -2027,13 +2056,20 @@ export function agentsReconcile(box, facts, now = Date.now()) {
   const alive = s => ask("sessionAlive", s);
   const ended = [];
   let changed = false;
+  for (const {a, jobs} of wronglyEnded(box, now)) {
+    const live = jobs.filter(x => ask("held", x.task.out) === true);
+    if (!live.length || alive(a.session) === false) continue;
+    for (const x of live) { autoState(x, "running", "Running", now); x.task.held = true; x.task.heldAt = now; x.rev = ++box.last; }
+    autoState(a, "waiting", `Waiting on its own background work (${live.length})`, now); delete a.stopBy; a.rev = ++box.last;
+    changed = true;
+  }
   for (const a of [...box.agents, ...box.young]) {
     if (stoppedEarly(a)) { if (idleDone(box, a, facts, now)) { ended.push({id: a.id, why: WHY.idle}); changed = true; } continue; }
     if (sameRun(a) && !(a.auto || a.aka) && !a.task) { if (handEnd(a, facts, now)) { a.rev = ++box.last; ended.push({id: a.id, why: a.ended}); changed = true; } continue; }
     if (!sameRun(a) || !(a.auto || a.aka)) continue;
     if (!a.task) { // the agent's own transcript: an API error as its last line, or Claude Code's "finished" with no hook event since
       const e = facts && typeof facts.agentEnd === "function" ? facts.agentEnd(a) : null;
-      const life = lifeAt(a), quiet = now - life >= AGENT_QUIET_MS;
+      const life = lifeAt(a), quiet = ownQuiet(box, a, now); // a worker that waits on its own live job has ended its turn: "finished" in its meta file is no end (to-do #4191)
       let end = "";
       if (e && e.error && (e.finished || now - (+e.mtime || now) >= 2 * 60 * 1000) && +e.mtime >= life - 1000) end = WHY.error;
       else if (e && e.finished && quiet && +e.metaAt >= life - 1000) end = WHY.quiet; // a meta file older than its last sign of life is a resumed run's old one (plan review 3)

@@ -1,0 +1,2 @@
+- Board: a worker that waits on its own background job (a long test run, a timer) stays "waiting" and keeps its slot for as long as that job's process lives. Until now the bridge ended both after 30 quiet minutes and called the slot free. When the job ends and does not wake it, the worker has 30 minutes from then. One that was ended wrongly comes back by itself.
+- Cleanup watcher: no `QUIET TEST` line for a background job that only waits; a test it starts through `tools/light.sh` is still judged.

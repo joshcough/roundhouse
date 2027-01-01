@@ -19,6 +19,7 @@ import path from "node:path";
 import {watcherMain, readJson, writeJson} from "./watcher-pass.mjs";
 import {psNow} from "./job-record.mjs";
 import {lightDir, recordsRead, callsRead, ownerOf, familyOf, isSame, lineRead, processesView, processVerdict, simUpDefault, SEEN_FILE, PROCESS_QUIET_MS} from "../bridge/processes.mjs";
+import {jobWaits} from "../bridge/agents.mjs";
 
 const QUIET_CPU = 0.05;       // less than this share of one core between two passes is no CPU (light.sh --status's own limit)
 export const KILL_AFTER_MS = 5000;
@@ -100,7 +101,7 @@ export async function processesPass({cfg = {}, dir: state}, deps = {}) {
   let on; const booted = () => on === undefined ? on = bootedNow(deps.simctl || simctl) : on; // asked at most once a pass
   const seen = measure(dir, {procs, box: read(state), now, outAt: deps.outAt, simUp, booted}), save = () => writeJson(path.join(dir, SEEN_FILE), seen);
   save();
-  const view = () => processesView(dir, {procs, box: read(state), now, quietMs, simUp});
+  const view = () => processesView(dir, {procs, box: read(state), now, quietMs, simUp, waits: jobWaits});
   const v = view(), actions = [], lines = [], line = lineRead(dir, procs);
   for (const p of v.processes) if (seen[p.id]) { if (p.quietSince) seen[p.id].quietSince = p.quietSince; if (!p.quiet) delete seen[p.id].told; }
   save();

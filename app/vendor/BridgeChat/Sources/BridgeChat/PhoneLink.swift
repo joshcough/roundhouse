@@ -468,6 +468,8 @@ public final class PhoneLink: ObservableObject {
     }
     /// The open cards the relay has not brought here (to-do #3071); one answered here, or closed, is not one of them.
     public func notHere(_ asks: [AskCard]) -> [AskCard] { asks.filter { a in !closed.contains(a.id) && !prompts.contains { $0.ask == a.id } } }
+    /// Leave it on a card this device cannot allow (to-do #4150): out of its list, and nobody is told.
+    public func putAway(_ ask: String) { closed.insert(ask); prompts.removeAll { $0.ask == ask } }
     func dropExpired() { let ms = Int64(now().timeIntervalSince1970 * 1000); prompts.removeAll { $0.expiresAt < ms } }
 
     /// His Allow or Deny (the approve key asks for Face ID here). An Allow of a prompt the phone could not show in full is refused.

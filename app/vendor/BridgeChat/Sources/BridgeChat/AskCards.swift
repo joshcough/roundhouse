@@ -65,7 +65,8 @@ struct PermissionCardView: View {
                 if let e = a.expiresAt {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         let left = max(0, Int(e / 1000 - ctx.date.timeIntervalSince1970))
-                        Text((canAllow ? "" : "Expires in ") + "\(left / 60):\(String(format: "%02d", left % 60))" + (canAllow ? " left" : "")).font(.footnote).foregroundStyle(.secondary)
+                        let time = "\(left / 60):\(String(format: "%02d", left % 60))"
+                        Text(canAllow ? time + " left" : a.limit(now: ctx.date) != nil ? time + " left on the Mac" : "Expires in " + time).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -94,9 +95,11 @@ public struct PermissionCardsView: View {
     public init(model: AIWindowModel) { self.model = model }
 
     /// The capsule's words beside the gear: "1 card: Allow or Deny", "3 cards: Allow or Deny", or "1 card waiting" on a
-    /// device that can answer none (to-do #3071); nil when none waits.
-    public static func capsuleWords(_ count: Int, road: CardRoad = .direct) -> String? {
-        count <= 0 ? nil : "\(count) card\(count == 1 ? "" : "s")" + (road == .none ? " waiting" : ": Allow or Deny")
+    /// device that can answer none (to-do #3071); "1 card for the Mac" when none of them can be allowed here (to-do #4150: the
+    /// words never promise it); nil when none waits.
+    public static func capsuleWords(_ count: Int, mac: Int = 0, road: CardRoad = .direct) -> String? {
+        let n = count > 0 ? count : mac
+        return n <= 0 ? nil : "\(n) card\(n == 1 ? "" : "s")" + (count <= 0 ? " for the Mac" : road == .none ? " waiting" : ": Allow or Deny")
     }
 
     public var body: some View {

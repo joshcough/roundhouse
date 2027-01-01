@@ -51,13 +51,51 @@ final class AskCardTests: XCTestCase {
         XCTAssertEqual(CardRoad.of(relay: false, decides: true, paired: true), .direct)
         XCTAssertEqual(CardRoad.of(relay: false, decides: false, paired: true), .paired)
         XCTAssertEqual(CardRoad.of(relay: false, decides: false, paired: false), .none)
-        XCTAssertEqual(CardRoad.paired.waiting(relay: false, asks: ["a", "b"], prompts: ["b", "c"]), 3)
-        XCTAssertEqual(CardRoad.paired.waiting(relay: true, asks: ["old"], prompts: ["b"]), 1)
-        XCTAssertEqual(CardRoad.direct.waiting(relay: false, asks: ["a"], prompts: ["a"]), 1)
+        func n(_ road: CardRoad, relay: Bool, _ asks: [String], _ prompts: [String]) -> CardRoad.Waiting {
+            road.waiting(relay: relay, asks: asks.map { ask($0) }, prompts: prompts.map { prompt($0) })
+        }
+        XCTAssertEqual(n(.paired, relay: false, ["a", "b"], ["b", "c"]), .init(here: 3))
+        XCTAssertEqual(n(.paired, relay: true, ["old"], ["b"]), .init(here: 1))
+        XCTAssertEqual(n(.direct, relay: false, ["a"], ["a"]), .init(here: 1))
         XCTAssertEqual(PermissionCardsView.capsuleWords(1, road: .paired), "1 card: Allow or Deny")
         XCTAssertEqual(PermissionCardsView.capsuleWords(2, road: .none), "2 cards waiting")
         XCTAssertNil(PermissionCardsView.capsuleWords(0, road: .none))
         XCTAssertTrue(AskCard.cannot(device: "iPad").hasPrefix("This iPad isn't paired"))
+    }
+
+    private func ask(_ id: String, _ phone: String = "") -> AskCard {
+        try! JSONDecoder().decode(AskCard.self, from: Data("{\"id\":\"\(id)\",\"kind\":\"blocked\",\"tool\":\"Bash\",\"summary\":\"ls\"\(phone)}".utf8))
+    }
+    private func prompt(_ ask: String, allowable: Bool = true) -> PhoneRelay.Prompt {
+        PhoneRelay.Prompt(ask: ask, kind: "blocked", tool: "Bash", what: "", command: "ls", reason: "", repo: "", worker: "", expiresAt: 1, allowable: allowable, ph: "h")
+    }
+
+    /// To-do #4150: a card cut for the phone, or past its time there, is never counted as one to allow, and says why.
+    func testACardThePhoneCannotAllowPromisesNothing() {
+        let now = Date(timeIntervalSince1970: 4), cut = ask("a", ",\"phone\":{\"cut\":true,\"until\":5000}"), whole = ask("b", ",\"phone\":{\"cut\":false,\"until\":5000}")
+        XCTAssertEqual(cut.limit(now: now), .tooLong)
+        XCTAssertNil(whole.limit(now: now)); XCTAssertNil(ask("c").limit(now: now), "an older bridge")
+        XCTAssertEqual(whole.limit(now: Date(timeIntervalSince1970: 6)), .timeOver); XCTAssertEqual(cut.limit(now: Date(timeIntervalSince1970: 6)), .timeOver)
+        XCTAssertEqual(whole.notHereWords(now: now), AskCard.notHereYet)
+        XCTAssertTrue(whole.notHereWords(now: Date(timeIntervalSince1970: 6)).contains("is over. Answer it on the Mac."))
+        XCTAssertEqual(AskCard.Limit.tooLong.words(device: "iPhone"), "Only the start of this reaches this iPhone, so it can be allowed on the Mac only.")
+
+        XCTAssertEqual(CardRoad.paired.waiting(relay: true, asks: [cut], prompts: [prompt("a", allowable: false)], now: now), .init(here: 0, mac: 1))
+        XCTAssertEqual(CardRoad.paired.waiting(relay: false, asks: [cut, whole], prompts: [], now: now), .init(here: 1, mac: 1))
+        XCTAssertEqual(CardRoad.paired.waiting(relay: true, asks: [whole], prompts: [], now: Date(timeIntervalSince1970: 6)), .init(here: 0, mac: 1))
+        XCTAssertEqual(CardRoad.direct.waiting(relay: false, asks: [cut], prompts: [], now: now), .init(here: 1), "the bridge's own listener takes it")
+        XCTAssertEqual(PermissionCardsView.capsuleWords(0, mac: 1, road: .paired), "1 card for the Mac")
+        XCTAssertEqual(PermissionCardsView.capsuleWords(1, mac: 2, road: .paired), "1 card: Allow or Deny")
+    }
+
+    /// To-do #4150: Leave it on a card only the relay brought: hidden here, also once the status lists it; nobody is told.
+    func testLeavingACardByItsIdHidesItBeforeTheStatusListsIt() async {
+        let t = AskBridge(), m = make(t)
+        m.monitor.hide(id: "ask-12345678")
+        await m.monitor.tick()
+        XCTAssertTrue(m.monitor.asks.isEmpty)
+        XCTAssertEqual(m.monitor.putAway, ["ask-12345678"])
+        XCTAssertTrue(t.urls.isEmpty)
     }
 
     /// To-do #3071: with no decision listener Leave it puts the card away here and tells nobody; Allow says why it cannot.

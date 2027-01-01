@@ -169,6 +169,14 @@ public struct AskCard: Codable, Sendable, Equatable, Identifiable {
     public var head: String?
     public var allow: String?
     public var deny: String?
+    /// What a paired phone can do with it (to-do #4150); nil: not sent to one, or an older bridge.
+    public var phone: PhoneLimit?
+    /// cut: the phone did not get the whole text, so it can only deny it; until: the end of its time to answer, epoch ms.
+    public struct PhoneLimit: Codable, Sendable, Equatable {
+        public var cut: Bool?
+        public var until: Double?
+        public init(cut: Bool? = nil, until: Double? = nil) { self.cut = cut; self.until = until }
+    }
     public var isBlocked: Bool { kind == "blocked" }
     public var isRetry: Bool { retry ?? false }
     public var allowLabel: String { nonEmpty(allow) ?? (isRetry ? "Retry" : "Allow once") }

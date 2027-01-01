@@ -350,6 +350,12 @@ public final class BridgeMonitor {
     /// Leave it where nothing can be decided (to-do #3071): put away on this device, and nobody is told.
     public func hide(_ card: AskCard) { close(card, status: "denied") }
 
+    /// The same for a card that came through the relay, which the last status may not list yet (to-do #4150).
+    public func hide(id: String) {
+        if let c = asks.first(where: { $0.id == id }) { return hide(c) }
+        dismissed[id] = clock().timeIntervalSince1970 + 3600
+    }
+
     private func close(_ card: AskCard, status: String) {
         let now = clock().timeIntervalSince1970
         var d = dismissed.filter { $0.value > now }

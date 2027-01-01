@@ -40,3 +40,11 @@ test("the worker records with live.sh --try (and its step for live-merge to tick
 test("the skill keeps the waiting-on-GitHub label for briefs without the step", () => {
   assert.ok(skill.includes("waiting on GitHub's tests\" once it pushed or waits on CI"));
 });
+
+test("the Dispatch line says how a plan opens, in one short sentence (to-do #3632)", () => {
+  const line = skill.split("\n").find(l => l.startsWith("**Dispatch**:")) || "";
+  const says = line.match(/A plan opens with[^.]*\./);
+  assert.ok(says, "the Dispatch line names the plan's Summary");
+  assert.match(says[0], /Summary of at most 10 plain lines/);
+  assert.ok(says[0].length <= 80, says[0]);
+});

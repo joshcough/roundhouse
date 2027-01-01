@@ -77,3 +77,13 @@ test("bridge: set and taken back on /v1/pacing, served on status, and dropped by
   assert.equal((await b.local("GET", "/v1/status")).json.plan.pacing.finishBy, undefined, "its time came: the reset counts again");
   assert.deepEqual(file(), {mode: "manual", max: 5, onPace: 4, ahead: 2, pauseAt: 95});
 });
+
+// To-do #3632: "Back to the week's end" and "Change" wrap at 320 px and at the larger text sizes. Growing, each fills its
+// line, so the two that stand one above the other have one width; `flex: none` gave each the width of its words.
+test("the usage window's pairs of buttons fill their line, so two stacked ones are equally wide", () => {
+  const css = fs.readFileSync(new URL("../board/static/board.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const body = sel => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(r => r[1].trim() === sel).map(r => r[2]).join(";");
+  assert.match(body(".plan-finish .plan-pace-actions"), /flex-wrap:\s*wrap/);
+  assert.match(body(".plan-pop .plan-pace-actions > button:is(.chip, .send)"), /flex:\s*1 1 auto/); // as strong as the chip's own flex: none, and after it
+  assert.ok(css.indexOf(".plan-pop .plan-pace-actions > button:is(") > css.indexOf(".plan-finish .chip:not(.plan-pace-btn)"));
+});

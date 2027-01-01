@@ -2937,6 +2937,7 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .plan-pace-modes .settings-seg-btn.on:disabled { color: #fff; opacity: .7; }
 .plan-pace-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .plan-pop .plan-pace-actions button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: 14px; } /* Cancel (Secondary) and Pin (Primary): one shape */
+.plan-pop .plan-pace-actions > button:is(.chip, .send) { flex: 1 1 auto; } /* to-do #3632: a pair fills its line, so two that wrap (320 px, larger text) have one width */
 /* Story #512, phase 2: the camera button at the right end of the tab row, its sheet, and the line about what was sent.
    With the button in it the row (an iPad, a desktop, a narrow window with a mouse) is built as the phone's is: the tabs
    scroll sideways in their own strip, and the Project menu, the filter box and the button stay beside it, so the button

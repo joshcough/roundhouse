@@ -1,0 +1,2 @@
+- The usage window: two buttons that stand one above the other ("Back to the week's end" and "Change" on a narrow phone or with larger text) have one width.
+- Coordinator skill: a plan opens with a Summary of at most 10 plain lines.

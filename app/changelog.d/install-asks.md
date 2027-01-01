@@ -1,0 +1,1 @@
+- `app/tools/build-ipad.sh` asks before it installs (Settings > General > New versions): a version that waits for your tap is built and ends with exit 75. `app/tools/install-ask.sh` does the same for your own app's install script.

@@ -467,6 +467,7 @@ public struct ProfilesView: View {
             if let e = profiles.error { Text(e).font(.footnote).foregroundStyle(.red) }
         }
         .padding(.bottom, 8)
+        .onChange(of: profiles.activeID) { _, now in if deleting == now { deleting = nil } }   // the Mac in use cannot be deleted: the question is gone, not waiting
     }
 
     /// A held Mac's menu.

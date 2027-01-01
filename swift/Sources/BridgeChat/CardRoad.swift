@@ -52,7 +52,7 @@ extension AskCard {
         public func words(device: String? = BridgeDevice.kind) -> String {
             let d = device ?? "device"
             switch self {
-            case .tooLong: return "This is too long to read in full on this \(d), so it can be allowed on the Mac only."
+            case .tooLong: return "Only the start of this reaches this \(d), so it can be allowed on the Mac only."
             case .timeOver: return "Your time to answer on this \(d) is over. Answer it on the Mac."
             }
         }

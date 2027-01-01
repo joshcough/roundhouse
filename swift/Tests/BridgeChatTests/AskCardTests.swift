@@ -78,7 +78,7 @@ final class AskCardTests: XCTestCase {
         XCTAssertEqual(whole.limit(now: Date(timeIntervalSince1970: 6)), .timeOver); XCTAssertEqual(cut.limit(now: Date(timeIntervalSince1970: 6)), .timeOver)
         XCTAssertEqual(whole.notHereWords(now: now), AskCard.notHereYet)
         XCTAssertTrue(whole.notHereWords(now: Date(timeIntervalSince1970: 6)).contains("is over. Answer it on the Mac."))
-        XCTAssertEqual(AskCard.Limit.tooLong.words(device: "iPhone"), "This is too long to read in full on this iPhone, so it can be allowed on the Mac only.")
+        XCTAssertEqual(AskCard.Limit.tooLong.words(device: "iPhone"), "Only the start of this reaches this iPhone, so it can be allowed on the Mac only.")
 
         XCTAssertEqual(CardRoad.paired.waiting(relay: true, asks: [cut], prompts: [prompt("a", allowable: false)], now: now), .init(here: 0, mac: 1))
         XCTAssertEqual(CardRoad.paired.waiting(relay: false, asks: [cut, whole], prompts: [], now: now), .init(here: 1, mac: 1))

@@ -76,7 +76,7 @@ spec = describe "phone cards (#2005)" do
       holdsWords [ TooLong, TimeOver ] `shouldEqual` "2 cards for the Mac"
       holdsWords [ NotPaired ] `shouldEqual` "1 card waiting"
     it "the card says why in words" do
-      whyNot "iPhone" TooLong `shouldEqual` "This is too long to read in full on this iPhone, so it can be allowed on the Mac only. \"Leave it\" only hides this card here."
+      whyNot "iPhone" TooLong `shouldEqual` "Only the start of this reaches this iPhone, so it can be allowed on the Mac only. \"Leave it\" only hides this card here."
       whyNot "iPhone" TimeOver `shouldEqual` "Your time to answer on this iPhone is over. Answer it on the Mac. \"Leave it\" only hides this card here."
       whyNot "" CanAnswer `shouldEqual` ""
   describe "an answered card leaves a line" do

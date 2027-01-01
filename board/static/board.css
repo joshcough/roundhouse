@@ -950,6 +950,8 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .cmd .cmd-more:checked + .cmd-text { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
 .cmd-toggle { color: var(--accent); cursor: pointer; }
 .cmd-toggle::after { content: "Show all"; }
+.card.part .cmd-toggle::after { content: "Show more"; } /* to-do #4150: the phone has only the start of it */
+@media (pointer: coarse) { .cmd-toggle { display: inline-flex; align-items: center; min-height: 44px; min-width: 88px; } }
 .cmd .cmd-more:checked ~ .cmd-toggle::after { content: "Show less"; }
 .card .small, .small { font-size: 12px; }
 .cq { display: flex; flex-direction: column; gap: 4px; }

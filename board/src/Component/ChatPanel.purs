@@ -434,7 +434,7 @@ render p =
           here = holdHere p.cardsAt p.now h
           hid = "ai.chat.hold." <> h.id
         in
-          HH.div [ cls [ "card", "hold", "decide" ], testId hid, HP.id (domId ("ask:" <> h.id)) ]
+          HH.div [ cls [ "card", "hold", "decide", clsIf (here == TooLong) "part" ], testId hid, HP.id (domId ("ask:" <> h.id)) ]
             [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
             , holdBody (h { retry = false }) -- never "Let it retry?" where he cannot
             , HH.div [ cls [ "hold-cannot" ], testId (hid <> ".cannot") ] [ HH.text (whyNot p.cardsAt.device here) ]

@@ -248,7 +248,7 @@ final class ReplyAndCardsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 8)   // the relay's prompt is in too
         XCTAssertTrue(bar.label.contains("1 card for the Mac"), bar.label)
         XCTAssertFalse(app.webViews.buttons["Allow or deny in the app"].firstMatch.exists)
-        XCTAssertTrue(web(app, "too long to read in full on this").exists, "why")
+        XCTAssertTrue(web(app, "Only the start of this reaches this").exists, "why")
         shot("card-long-chat")
         app.webViews.buttons["Deny in the app"].firstMatch.tap()
         XCTAssertTrue(app.id("phone.tooLong").waitForExistence(timeout: 15), "why, in the sheet")
@@ -260,7 +260,10 @@ final class ReplyAndCardsUITests: XCTestCase {
         app.id("phone.showAll").tap()
         Thread.sleep(forTimeInterval: 1)
         shot("card-long-sheet-open")
-        app.id("phone.showAll").tap()
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        shot("card-long-sheet-end")
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.isHittable, "reached by a scroll")
         app.id("phone.leave").tap()
         app.buttons["Done"].firstMatch.tap()
         waitFor("gone from the bar and from Chat") { !bar.exists && !leave.exists }

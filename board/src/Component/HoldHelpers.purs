@@ -44,7 +44,7 @@ whyNot device =
     case _ of
       CanAnswer -> ""
       NotPaired -> "This " <> d <> " isn't paired, so it can't allow this. Answer it on the Mac, or pair this " <> d <> ": on the Mac's board open Settings, Connection, Pair a device. \"Leave it\" only hides this card here."
-      TooLong -> "This is too long to read in full on this " <> d <> ", so it can be allowed on the Mac only. \"Leave it\" only hides this card here."
+      TooLong -> "Only the start of this reaches this " <> d <> ", so it can be allowed on the Mac only. \"Leave it\" only hides this card here."
       TimeOver -> "Your time to answer on this " <> d <> " is over. Answer it on the Mac. \"Leave it\" only hides this card here."
 
 -- | The header's words for the open cards: how many can be allowed or denied here, else how many wait for the Mac.

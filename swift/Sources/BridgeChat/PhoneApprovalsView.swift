@@ -11,7 +11,7 @@ public struct PhoneApprovalsView: View {
     @State private var scanning = false
     @State private var error: String?
     @State private var busy: Set<String> = []
-    /// The long cards opened with Show all (to-do #4150).
+    /// The long cards opened with Show more (to-do #4150).
     @State private var opened: Set<String> = []
     /// Allow or Deny pressed on this card's notification (to-do #337): started as soon as the card is here (Face ID asks).
     @State private var open: PushOpenCard?
@@ -79,7 +79,7 @@ public struct PhoneApprovalsView: View {
             Text(PhoneRelay.shown(pr.tool + ": " + pr.command)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                 .lineLimit(pr.allowable || opened.contains(pr.ask) ? nil : 4)
             if !pr.allowable {
-                Button { opened.formSymmetricDifference([pr.ask]) } label: { Text(opened.contains(pr.ask) ? "Show less" : "Show all").font(.footnote).frame(minHeight: 44).contentShape(Rectangle()) }
+                Button { opened.formSymmetricDifference([pr.ask]) } label: { Text(opened.contains(pr.ask) ? "Show less" : "Show more").font(.footnote).frame(minHeight: 44).contentShape(Rectangle()) }
                     .buttonStyle(.borderless).accessibilityIdentifier("phone.showAll")
             }
             if !pr.reason.isEmpty { Text("Blocked because: " + PhoneRelay.shown(pr.reason)).font(.footnote) }

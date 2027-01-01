@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,16 +25,22 @@ const profile = (id, group, expires = "2099-01-01T00:00:00Z") => `\x30\x82junk<?
 <key>ExpirationDate</key><date>${expires}</date></dict></plist>\x00junk`;
 
 /** Run the script. answer: Apple's JSON, a status number, or undefined for no key; profiles: files on "this Mac". */
-function run({ args = [], env = {}, answer, profiles = [], xcodebuild = "echo '** BUILD SUCCEEDED **'" } = {}) {
+function run({ args = [], env = {}, answer, profiles = [], ask, xcrun = "echo installed", xcodebuild = "echo '** BUILD SUCCEEDED **'" } = {}) {
   const d = mkdtempSync(join(tmpdir(), "build-ipad-"));
   try {
     const at = (...p) => { const f = join(d, ...p); mkdirSync(dirname(f), { recursive: true }); return f; };
     const exe = (f, body) => writeFileSync(f, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-    for (const f of ["build-ipad.sh", "widget-signing.mjs"]) copyFileSync(join(root, "app/tools", f), at("app/tools", f));
+    for (const f of ["build-ipad.sh", "install-ask.sh", "widget-signing.mjs"]) copyFileSync(join(root, "app/tools", f), at("app/tools", f));
     for (const f of ["bridgechat-sync.sh", "secrets.sh"]) exe(at("app/tools", f), "exit 0");
     writeFileSync(at("app/App/Signing.local.xcconfig"), "DEVELOPMENT_TEAM = TEAM000000\n");
     const log = join(d, "log");
-    for (const c of ["xcodegen", "xcrun"]) exe(at("bin", c), `echo "${c} $*" >> "${log}"; echo installed`);
+    exe(at("bin/xcodegen"), `echo "xcodegen $*" >> "${log}"`);
+    exe(at("bin/xcrun"), `echo "xcrun $*" >> "${log}"; ${xcrun}`);
+    if (ask !== undefined) { // a stand-in for this checkout's own bridge.mjs, which the script asks before it installs
+      writeFileSync(at("bridge/installs.mjs"), "");
+      writeFileSync(at("tools/bridge.mjs"), `import { appendFileSync } from "node:fs"; const a = process.argv.slice(2);
+        appendFileSync(${JSON.stringify(log)}, "bridge " + a.join(" ") + "\\n"); process.exit(a[0] === "--install-ask" ? ${ask} : 0);`);
+    }
     exe(at("bin/xcodebuild"), `echo "xcodebuild $*" >> "${log}"; ${xcodebuild}`);
     let node = "";
     if (answer !== undefined) {
@@ -56,7 +62,7 @@ function run({ args = [], env = {}, answer, profiles = [], xcodebuild = "echo '*
       writeFileSync(at("home/Library/Developer/Xcode/UserData/Provisioning Profiles", `${i}.mobileprovision`), p, "latin1"));
     const r = spawnSync("bash", [join(d, "app/tools/build-ipad.sh"), ...args], { encoding: "utf8", env: {
       ...process.env, HOME: join(d, "home"), PATH: `${join(d, "bin")}:${process.env.PATH}`, NODE_OPTIONS: node,
-      DEVICE: "DEV-1", ROUNDHOUSE_WIDGET: "", ROUNDHOUSE_TEAM_ID: "", ROUNDHOUSE_IPHONE_ID: "", ROUNDHOUSE_IPAD_ID: "", ...env } });
+      DEVICE: "DEV-1", ROUNDHOUSE_WIDGET: "", ROUNDHOUSE_TEAM_ID: "", ROUNDHOUSE_IPHONE_ID: "", ROUNDHOUSE_IPAD_ID: "", ROUNDHOUSE_DIR: "", ...env } });
     return { ...r, log: existsSync(log) ? readFileSync(log, "utf8") : "" };
   } finally { rmSync(d, { recursive: true, force: true }); }
 }
@@ -157,4 +163,24 @@ test("the ids the script checks are the ones project.yml signs", () => {
   for (const id of [APP, WIDGET]) assert.match(yml, new RegExp(`PRODUCT_BUNDLE_IDENTIFIER: ${id}$`, "m"));
   assert.equal(yml.split(`- ${GROUP}\n`).length - 1, 2, "both entitlements name the group");
   assert.match(readFileSync(join(root, "app/tools/build-ipad.sh"), "utf8"), new RegExp(`^BUNDLE_ID=${APP}$`, "m"));
+});
+
+test("asks when new versions go on, between the build and the install (docs/installs.md)", () => {
+  const steps = r => r.log.split("\n").map(l => /^(xcodebuild)|^bridge --install-(ask|done) Roundhouse |device (install) app/.exec(l)?.slice(1).find(Boolean)).filter(Boolean);
+  const go = run({ ask: 0 });
+  assert.equal(go.status, 0, go.stderr);
+  assert.deepEqual(steps(go), ["xcodebuild", "ask", "install", "done"]);
+  const wait = run({ ask: 75 });
+  assert.equal(wait.status, 75);
+  assert.deepEqual(steps(wait), ["xcodebuild", "ask"]);
+  assert.match(wait.stdout, /^Roundhouse .* is built and waits for a tap in Roundhouse/m);
+  const failed = run({ ask: 0, xcrun: 'case "$*" in *"install app"*) exit 1 ;; esac' });
+  assert.equal(failed.status, 1);
+  assert.deepEqual(steps(failed), ["xcodebuild", "ask", "install"]);
+});
+
+test("install-ask.sh, which the other apps copy, finds the bridge of this very checkout", () => {
+  const r = spawnSync("bash", ["-c", `. "${join(root, "app/tools/install-ask.sh")}"; install_ask_find; cd "$(dirname "$INSTALL_ASK_CLI")" && pwd -P`],
+    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: "/nonexistent" } });
+  assert.equal(r.stdout.trim(), realpathSync(join(root, "tools")), r.stderr);
 });

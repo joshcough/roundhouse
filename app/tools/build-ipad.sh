@@ -12,6 +12,7 @@
 # else this Mac's Tailscale name, else none: with no Tailscale the app learns the Mac's address on this network from the
 # bridge once it is paired (to-do #1318), so it goes direct on the same Wi-Fi.
 set -eo pipefail
+. "$(dirname "$0")/install-ask.sh"
 cd "$(dirname "$0")/../App"
 BUNDLE_ID=com.joshcough.nightroll.chat.dev
 IPHONE="${ROUNDHOUSE_IPHONE_ID:-}"
@@ -64,5 +65,8 @@ if ! xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -config
   exit 1
 fi
 if [ -n "$BUILD_ONLY" ]; then echo "Built only, nothing installed: app/App/build/Build/Products/Debug-iphoneos/RoundhouseChat.app"; exit 0; fi
+# Roundhouse is asked first (Settings, New versions; install-ask.sh): exit 75 = built, and waits for a tap there
+install_ask "Roundhouse" "$DEV" build/Build/Products/Debug-iphoneos/RoundhouseChat.app || exit $?
 xcrun devicectl device install app --device "$DEV" build/Build/Products/Debug-iphoneos/RoundhouseChat.app | grep -i "installed"
+install_done "Roundhouse" "$DEV" build/Build/Products/Debug-iphoneos/RoundhouseChat.app
 xcrun devicectl device process launch --terminate-existing --device "$DEV" "$BUNDLE_ID" | tail -1

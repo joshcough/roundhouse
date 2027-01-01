@@ -461,7 +461,7 @@ import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
 import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, commitsOffRemote, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, agentsSendBack, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, worktreeCommit, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, agentsSendBack, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, worktreeCommit, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime, jobWaits} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
 import {diffList, diffFile, diffRepos, whereForAgent, whereForChange, DIFF_PER_MIN} from "./diff.mjs"; // story #322: Changes on a Work or MRs row
 import {CHANGE_ID} from "./changes.mjs";
@@ -2360,7 +2360,7 @@ function withTodoFacts(r) {
   return f ? {...r, facts: f} : r;
 }
 // The same for a reply on a row of the Processes list: what it is, whose, how long, its last line (bridge/processes.mjs).
-const processesNow = procs => processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE), lastOf: f => lastLine(f, redactSecrets)});
+const processesNow = procs => processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE), waits: jobWaits, lastOf: f => lastLine(f, redactSecrets)});
 async function withProcessFacts(r) {
   const x = replyRef(r); if (!x || x.kind !== "process") return null;
   try { const procs = await psFull(); return procs ? processFacts(processesNow(procs), x.process) : null; } catch { return null; }
@@ -4319,7 +4319,7 @@ async function workReconcile() {
   reconciling = true;
   try {
     const needs = agentsReconcileNeeds(agentsLoad(AGENTS_FILE));
-    const held = await lsofHeld([...new Set([...needs.outs, ...needs.awaits])]);
+    const held = await lsofHeld([...new Set([...needs.outs, ...needs.awaits, ...needs.lost])]);
     const alive = new Map(Object.entries(needs.pids).map(([s, pid]) => [s, pidAlive(pid)]));
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
@@ -5664,7 +5664,7 @@ const server = http.createServer(async (req, res) => {
     if (!allows("agent-stop", actor(req))) { console.log(`process stop refused (403): not his tap (${actor(req)})`); return personRefused(res, "a process is stopped by the user's own tap on the board or in a paired app, never the CLI"); }
     if (!agentActOk(Date.now())) return json(res, 429, {error: {message: "too many stop requests; wait a minute"}});
     const procs = await psFull(), id = procStop[1]; if (!procs) return json(res, 503, {error: {message: "the list of processes cannot be read right now"}});
-    const p = processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE)}).processes.find(x => x.id === id);
+    const p = processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE), waits: jobWaits}).processes.find(x => x.id === id);
     if (!p) return json(res, 404, {error: {message: "it is not running any more"}});
     if (!p.known) return json(res, 409, {error: {message: "it was started with no record, so it cannot be stopped from here"}});
     const stopped = await stopOne(lightDir(STATE_DIR), id);

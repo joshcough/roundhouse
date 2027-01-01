@@ -110,6 +110,17 @@ test("a loop that only waits for something is never called quiet", async t => {
   assert.ok(!of(/until/).quiet); assert.equal(of(/long/).quiet, true);
 });
 
+test("a job the board calls a wait is never told of as a quiet test; the test it starts through light.sh, and a job with another name, still are", async t => {
+  const task = (id, label, log) => ({...running(id, {label, parent: "a1"}), task: {type: "shell", cmd: `node /x/warm-wait.mjs --until-done --log ${log} -- /x/morning.sh`}});
+  const w = world(t, []), logs = ["one", "two"].map(n => path.join(w.state, n + ".log")), c = [0, 1, 2].map(() => w.start("sleep", ["300"])), t0 = Date.now();
+  w.jobs([running("a1"), task("j1", "Wait until the nightly tests end", logs[0]), task("j2", "Run the tests", logs[1])]);
+  const rec = (id, i, more) => w.record(id, {pid: c[i].pid, start: lstart(c[i].pid), agent: "a1", kind: "test", cmd: id + ".sh", ...more});
+  rec("morning", 0, {log: logs[0]}); rec("suite", 1, {log: logs[1]}); rec("inner", 2, {slot: path.join(w.light, "slot.1")});
+  await w.pass(t0);
+  const told = (await w.pass(t0 + 16 * MIN)).lines || [];
+  assert.deepEqual(told.map(l => /minutes: (\w+)/.exec(l)[1]).sort(), ["inner", "suite"]);
+});
+
 test("a wait script is never called quiet; the last line of its output is served; a reply's facts say what it is, also when it has ended", async t => {
   const w = world(t, [running("a1", {story: "me/repo#5", todoIds: [7]})]), a = w.start("sleep", ["300"]), t0 = Date.now(), log = path.join(w.state, "x.log");
   fs.writeFileSync(log, "one\n\u001b[32mTest \"two\" started\u001b[0m\n----\n");

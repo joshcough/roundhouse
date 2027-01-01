@@ -25,6 +25,9 @@ public enum BridgeChatID {
     public static let profileToken = "settings.profile.token"
     public static let profileSave = "settings.profile.save"
     public static let profileRename = "settings.profile.rename"
+    public static let profileDeleteAsk = "settings.profile.deleteAsk"
+    public static let profileDeleteKeep = "settings.profile.deleteKeep"
+    public static let profileDeleteConfirm = "settings.profile.deleteConfirm"
     /// Settings, the live relay profile's pairing (BridgeConnectionView, to-do #349): its line, the button, the sheet's Done.
     public static let relayPairStatus = "settings.relay.status"
     public static let roadPicker = "settings.road.picker"          // Automatic / Address only / Relay only (to-do #477)

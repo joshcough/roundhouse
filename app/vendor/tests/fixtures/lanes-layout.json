@@ -37,7 +37,7 @@
       "A non-last lane's base width: its saved width; else chat 400; else round(max(0, room - fixed) / (lanes without a width, the last counted)). Then left to right clamped to [minimum, room - placed - minimums after].",
       "onScreen with nothing shown (every lane hidden or unavailable): the first available lane in order.",
       "hide is refused for a hidden lane and for the only shown (and available) lane. show un-hides and sets last.",
-      "move swaps with the nearest shown (not hidden) lane on that side in order; none: no-op.",
+      "move swaps with the nearest shown (not hidden, and available) lane on that side in order; none: no-op.",
       "wide: target = min(720, round(window * 0.45)); chat's current (saved, else 400) at least target: forget the saved width; else save target.",
       "drag(to = the lane's new width): only a lane on screen and not last; saved = round(to) clamped to [minimum, room - placed before - minimums after].",
       "decode: not JSON, not an object, or v != 1: the default. hidden is listed in lane order (chat, agents, todos, mrs); all four hidden: none. Widths: positive finite numbers, rounded. last: a known lane or null.",
@@ -1819,6 +1819,120 @@
         "widths": {
           "chat": 500
         },
+        "last": null
+      }
+    },
+    {
+      "name": "move right with only a lane this bridge lacks to the right: no-op",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "todos",
+        "dir": "right",
+        "available": [
+          "chat",
+          "agents",
+          "todos"
+        ]
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "move left with only a lane this bridge lacks to the left: no-op",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "mrs",
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "chat",
+        "dir": "left",
+        "available": [
+          "chat",
+          "agents",
+          "todos"
+        ]
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "mrs",
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "move passes over a lane this bridge lacks, which keeps its place",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "mrs",
+          "agents",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "chat",
+        "dir": "right",
+        "available": [
+          "chat",
+          "agents",
+          "todos"
+        ]
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "agents",
+          "mrs",
+          "chat",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
         "last": null
       }
     },

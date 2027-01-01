@@ -244,6 +244,20 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(store.saved?.profiles.count, 3)
     }
 
+    /// To-do #3632: Delete in a held Mac's menu asks first, by name; only the answer deletes.
+    func testDeleteInTheMenuAsksFirst() throws {
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        p.addDirect(name: "Studio", url: "http://192.0.2.7:8788")
+        let other = try XCTUnwrap(p.profiles.first { $0.id != p.activeID }), live = try XCTUnwrap(p.profiles.first { $0.id == p.activeID })
+        var asked = 0
+        let menu = ProfilesView.menu(of: other, in: p, rename: {}, ask: { asked += 1 })
+        try XCTUnwrap(menu.first { $0.title.hasPrefix("Delete") }).action()
+        XCTAssertEqual(asked, 1); XCTAssertEqual(p.profiles.count, 2, "nothing is deleted yet")
+        XCTAssertFalse(ProfilesView.menu(of: live, in: p, rename: {}, ask: {}).contains { $0.title.hasPrefix("Delete") }, "the one in use stays")
+        XCTAssertEqual(ProfilesView.deleteQuestion(BridgeProfile(name: "Desk", url: "http://192.0.2.8:8788")), "Delete Desk? This device stops reaching that Mac.")
+        XCTAssertEqual(ProfilesView.deleteQuestion(BridgeProfile(name: "Desk", pairing: stored(1))), "Delete Desk? This device stops reaching that Mac. To use it again, pair again.")
+    }
+
     /// The board's Edit (to-do #352): the live profile's address and token go where the app reads them; another
     /// profile's stay in its copy; nil keeps each.
     func testUpdateEditsTheLiveOneWhereTheAppReadsIt() {

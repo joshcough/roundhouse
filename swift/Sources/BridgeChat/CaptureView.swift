@@ -15,33 +15,27 @@ public struct CaptureButtonStyle: ButtonStyle {
     }
 }
 
-/// One tap: a picture of this screen and the sheet to send it. Nothing at all while the app has no bridge
-/// (`AIWindowModel.captureOffered`). `says`: the word "Screenshot" beside the icon, where the bar has room for it.
-public struct CaptureButton<Style: ButtonStyle>: View {
+/// The camera button with a label and a style of the app's own: `CaptureTap(model: ai) { Image(systemName: CaptureWords.symbol) }
+/// .buttonStyle(.bordered)`, for a bar of system buttons. What it does, and when it is there: `CaptureButton`.
+public struct CaptureTap<Label: View>: View {
     private let model: AIWindowModel
-    private let says: Bool
-    private let style: Style
     private let id: String
+    private let always: Bool
+    private let label: Label
     @Environment(\.dynamicTypeSize) private var size
 
-    /// `id`: its accessibility id, for a second button on the same screen (a full-screen sheet's own).
-    public init(model: AIWindowModel, says: Bool = false, style: Style, id: String = BridgeChatID.capture) {
-        self.model = model; self.says = says; self.style = style; self.id = id
+    public init(model: AIWindowModel, id: String = BridgeChatID.capture, always: Bool = true, @ViewBuilder label: () -> Label) {
+        self.model = model; self.id = id; self.always = always; self.label = label()
     }
 
     public var body: some View {
         #if canImport(UIKit)
-        if model.captureOffered {
+        if model.captureOffered || (always && model.capturePossible) {
             Button {
+                if model.captureLacksMac { model.capture.openWithoutMac(); return }
                 // a moment for the button to come up again: the picture is the screen as it was, without a pressed button
                 Task { try? await Task.sleep(for: .milliseconds(120)); model.capture.take(text: size) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "camera.viewfinder")
-                    if says { Text(CaptureWords.short).lineLimit(1).fixedSize() }
-                }
-            }
-            .buttonStyle(style)
+            } label: { label }
             .disabled(!model.capture.canTake)
             .help(CaptureWords.button)
             .accessibilityLabel(CaptureWords.button)
@@ -51,9 +45,34 @@ public struct CaptureButton<Style: ButtonStyle>: View {
     }
 }
 
+/// One tap: a picture of this screen and the sheet to send it. With no Mac connected there is no button, or with `always` a tap
+/// says what is missing and leads to the app's AI settings; an app whose chat is never Claude's on a Mac has no button either way. `says`: the word "Screenshot" beside the icon, where the bar has room for it.
+public struct CaptureButton<Style: ButtonStyle>: View {
+    private let model: AIWindowModel
+    private let says: Bool
+    private let style: Style
+    private let id: String
+    private let always: Bool
+
+    /// `id`: its accessibility id, for a second button on the same screen (a full-screen sheet's own).
+    public init(model: AIWindowModel, says: Bool = false, style: Style, id: String = BridgeChatID.capture, always: Bool = false) {
+        self.model = model; self.says = says; self.style = style; self.id = id; self.always = always
+    }
+
+    public var body: some View {
+        CaptureTap(model: model, id: id, always: always) {
+            HStack(spacing: 6) {
+                Image(systemName: CaptureWords.symbol)
+                if says { Text(CaptureWords.short).lineLimit(1).fixedSize() }
+            }
+        }
+        .buttonStyle(style)
+    }
+}
+
 public extension CaptureButton where Style == CaptureButtonStyle {
-    init(model: AIWindowModel, says: Bool = false, id: String = BridgeChatID.capture) {
-        self.init(model: model, says: says, style: CaptureButtonStyle(), id: id)
+    init(model: AIWindowModel, says: Bool = false, id: String = BridgeChatID.capture, always: Bool = false) {
+        self.init(model: model, says: says, style: CaptureButtonStyle(), id: id, always: always)
     }
 }
 
@@ -64,27 +83,48 @@ public extension View {
     /// `dictation` and `dictationEngine`: what the app gives `AIWindow`, for Speak beside the note (to-do #3292). They have no
     /// default: an app that left them out had a sheet without Speak and nothing said so (to-do #3770). An app that has no
     /// microphone says nil.
-    func captureSheet(model: AIWindowModel, dictation: DictationAudio?, dictationEngine: (() -> Dictation)?, openChat: (() -> Void)? = nil) -> some View {
-        modifier(CaptureSheetHost(capture: model.capture, openChat: openChat))
+    /// `active`: false while a sheet of the app covers this view and has a `captureSheet` of its own (the chat as a sheet on a narrow
+    /// screen, under which the button is still in reach): iOS shows one sheet from a view at a time.
+    func captureSheet(model: AIWindowModel, dictation: DictationAudio?, dictationEngine: (() -> Dictation)?, active: Bool = true, openChat: (() -> Void)? = nil) -> some View {
+        modifier(CaptureSheetHost(capture: model.capture, active: active, settings: model.host.openAccounts ?? model.host.serverSettings, openChat: openChat))
             .onAppear { model.captureListens(dictation, engine: dictationEngine) }
     }
 }
 
 private struct CaptureSheetHost: ViewModifier {
     let capture: CaptureToChat
+    let active: Bool
+    let settings: (() -> Void)?
     let openChat: (() -> Void)?
+    /// What opens once the sheet is gone: a page opened while it still slides away would not come up.
+    @State private var next: (() -> Void)?
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let j = capture.join, j.shown { CaptureJoinLine(capture: capture, join: j, openChat: openChat) }
+                if active, let j = capture.join, j.shown { CaptureJoinLine(capture: capture, join: j, openChat: openChat) }
             }
             .onChange(of: capture.join?.phase) { _, now in
                 if case .adding = now { return }   // said once it is there
-                if let j = capture.join { AccessibilityNotification.Announcement(j.words).post() }
+                if active, let j = capture.join { AccessibilityNotification.Announcement(j.words).post() }
             }
-            .sheet(isPresented: Binding(get: { capture.isOpen }, set: { if !$0 { capture.close() } })) {
-                CaptureSheet(capture: capture, openChat: openChat)
+            .sheet(isPresented: Binding(get: { active && capture.isOpen }, set: { if !$0 { capture.close() } }), onDismiss: { let go = next; next = nil; go?() }) {
+                CaptureSheets(capture: capture, settings: settings.map { go in { next = go; capture.close() } }, openChat: openChat.map { go in { next = go } })
             }
+    }
+}
+
+/// Which of the two sheets came up, kept while it slides away.
+private struct CaptureSheets: View {
+    let capture: CaptureToChat
+    let settings: (() -> Void)?
+    let openChat: (() -> Void)?
+    @State private var noMac: Bool
+    init(capture: CaptureToChat, settings: (() -> Void)?, openChat: (() -> Void)?) {
+        self.capture = capture; self.settings = settings; self.openChat = openChat
+        _noMac = State(initialValue: capture.lacksMac)
+    }
+    var body: some View {
+        if noMac { CaptureNoMac(close: { capture.close() }, settings: settings) } else { CaptureSheet(capture: capture, openChat: openChat) }
     }
 }
 
@@ -140,6 +180,44 @@ struct CaptureJoinLine: View {
             if let openChat, !join.seen, join.phase != .adding {
                 Button("Open chat") { openChat() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureJoinChat)
             }
+        }
+    }
+}
+
+/// The camera button was tapped and no Mac is connected: what is missing, and the way to the settings that end it.
+struct CaptureNoMac: View {
+    let close: () -> Void
+    let settings: (() -> Void)?
+    @State private var height = 220.0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(CaptureWords.title).font(.headline).foregroundStyle(Night.text).accessibilityAddTraits(.isHeader)
+                Text(CaptureWords.noMac).font(.body).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(BridgeChatID.captureNoMac)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { Spacer(minLength: 0); acts }
+                    VStack(alignment: .trailing, spacing: 8) { acts }.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(16).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Double.self, of: { $0.size.height }) { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Night.panel)
+        .preferredColorScheme(.dark)
+        .presentationDetents([.height(height)])
+        .presentationBackground(Night.panel)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(BridgeChatID.captureSheet)
+        .bridgeChatTextSize()
+    }
+
+    @ViewBuilder private var acts: some View {
+        Button("Close", action: close).buttonStyle(NightButton()).keyboardShortcut(.cancelAction).accessibilityIdentifier(BridgeChatID.captureCancel)
+        if let settings {
+            Button(CaptureWords.connect, action: settings).buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(BridgeChatID.captureConnect)
         }
     }
 }

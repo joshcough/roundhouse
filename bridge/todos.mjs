@@ -2457,7 +2457,7 @@ function questionDecide(box, t, now, body) {
 // is on a started one: to-do #89, the coordinator read #66 as free); kind: one kind only.
 // A done row prints no detail (its title and outcome are enough; --all printed 268 KB at home, to-do #1043), and short
 // prints one line a row.
-export function todosText(rows, {all = false, ready = false, kind = "", idle = false, short = false} = {}) {
+export function todosText(rows, {all = false, ready = false, kind = "", idle = false, short = false, now = Date.now()} = {}) {
   if (idle) { rows = rows.filter(t => !t.done && t.idle); if (!rows.length) return "no idle to-dos"; }
   const k = kind ? KIND_ALIASES[kind] || kind : "";
   let shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started" || t.later)) && (!k || t.kind === k));
@@ -2466,7 +2466,7 @@ export function todosText(rows, {all = false, ready = false, kind = "", idle = f
   return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${!t.done && t.later ? "[later] " : ""}${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +
     waitsLine(t.repeat ? (t.waits || []).filter(x => x.notBefore == null) : t.waits) +
-    (!t.done && t.repeat ? " · repeats " + todoRepeatText(t.repeat) : "") +
+    (!t.done && t.repeat ? " · repeats " + todoRepeatText(t.repeat, now) : "") +
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +
     (t.story ? " · story " + t.story : "") +
     (t.followUpOf ? " · answer to #" + t.followUpOf.todo : "") + (t.followUp ? " · follow-up #" + t.followUp.todo + (t.followUp.done ? " (done)" : " (open)") : "") +

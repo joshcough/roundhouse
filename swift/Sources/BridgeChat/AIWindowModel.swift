@@ -624,6 +624,16 @@ public final class AIWindowModel {
     /// address, a company's key alone, or a model server that is no bridge: no button.
     public var captureOffered: Bool { !host.onDeviceOnly && host.terminalTab && monitor.takesTerminal }
 
+    /// This app's chat can be Claude's on a Mac at all: there `CaptureButton(always: true)` is on the screen, connected or not.
+    public var capturePossible: Bool { !host.onDeviceOnly && host.terminalTab }
+
+    /// No Mac to send a screenshot to: no address and no pairing, or what answers at the address takes no messages for Claude.
+    /// A Mac that only does not answer now is not missing: the sheet keeps the picture and says so.
+    public var captureLacksMac: Bool {
+        guard !captureOffered else { return false }
+        return monitor.answered || (configNow().noBridge && NativeRelay.shared.pairedVia == nil)
+    }
+
     /// To-do #3266, the board's rule (board CaptureHelpers.joins): the camera button's picture joins the message he is writing to
     /// Claude when there are words or a picture in its box (blanks are no words), or it listens for them; else the sheet comes up. Not while that
     /// message is on its way out: its pictures are cleared when it is sent.

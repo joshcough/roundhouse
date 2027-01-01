@@ -23,6 +23,7 @@ import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken, isNotApp
 import Bridge.Native as Native
 import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, approveMessage, decodeApprovalEvent, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.HandsFree as HF
+import Component.HoldHelpers (Here(..), holdHere, holdsWords)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
@@ -160,7 +161,7 @@ import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find,
 import Utils.Json (field, int, obj, str)
 import Utils.Json as J
 import Data.String.CodeUnits as SCU
-import Data.Foldable (any, for_, minimum)
+import Data.Foldable (all, any, for_, minimum)
 import Data.Traversable (for, traverse)
 import Data.Either (Either(..), either, isRight)
 import Data.Int (toNumber)
@@ -1158,8 +1159,8 @@ header s =
             Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions", HP.attr (HH.AttrName "aria-label") (t.short <> t.rest) ] [ HH.text t.short, HH.span [ cls [ "q-rest" ] ] [ HH.text t.rest ] ]
             Nothing -> HH.text ""
         , case s.status of
-            Just st | st.macConfirm && not (s.native && s.cardsAt.road == "none") && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
-            Just _ | s.native && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card " else " cards ") <> (if s.cardsAt.road == "none" then "waiting" else "to allow or deny")) ]
+            Just st | st.macConfirm && not (s.native && all (_ /= CanAnswer) (holdsHere s)) && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
+            Just _ | s.native && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId "board.cards" ] [ HH.text (holdsWords (holdsHere s)) ]
             Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
             _ -> HH.text ""
         ]
@@ -1846,6 +1847,9 @@ changesProps s =
   }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
+holdsHere :: State -> Array Here -- to-do #4150: what this device can do with each
+holdsHere s = map (holdHere s.cardsAt s.now) (openHolds s)
+
 openHolds :: State -> Array Hold
 openHolds s = filter (\h -> not (elem h.id s.answered || elem h.id s.cardsAt.left)) (maybe [] _.holds s.status)
 
@@ -3479,7 +3483,7 @@ handleAction = case _ of
     when s.native (liftEffect (Native.post cardsMessage))
   HoldLeave id -> do -- to-do #3071: the app puts it away and says so (cardsAt.left)
     s <- H.get
-    when (s.native && s.cardsAt.road == "none") (liftEffect (Native.post (leaveCardMessage id)))
+    when (s.native && any (\h -> h.id == id && holdHere s.cardsAt s.now h /= CanAnswer) (openHolds s)) (liftEffect (Native.post (leaveCardMessage id)))
   AppAttach -> do
     s <- H.get
     when (s.native && s.attachMenu) $

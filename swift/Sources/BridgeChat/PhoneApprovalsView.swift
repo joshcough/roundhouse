@@ -11,6 +11,8 @@ public struct PhoneApprovalsView: View {
     @State private var scanning = false
     @State private var error: String?
     @State private var busy: Set<String> = []
+    /// The long cards opened with Show all (to-do #4150).
+    @State private var opened: Set<String> = []
     /// Allow or Deny pressed on this card's notification (to-do #337): started as soon as the card is here (Face ID asks).
     @State private var open: PushOpenCard?
     @State private var openNote: String?
@@ -37,8 +39,8 @@ public struct PhoneApprovalsView: View {
                     if link.prompts.isEmpty && notHere.isEmpty { Text("Nothing waits for you.").foregroundStyle(.secondary) }
                     if let h = link.handledElsewhere { Text(h).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.handledElsewhere") }
                     ForEach(link.prompts) { pr in row(pr) }
-                    if let monitor { ForEach(notHere) { PermissionCardView(card: $0, monitor: monitor, buttonHeight: 44, cannot: AskCard.notHereYet, offersAllow: false) } }
-                } header: { Text("Waiting for your OK") } footer: { Text("Connected to your Mac (code \(p.code)). Only your Mac and this device can read what is sent.") }
+                    if let monitor { ForEach(notHere) { PermissionCardView(card: $0, monitor: monitor, buttonHeight: 44, cannot: $0.notHereWords(), offersAllow: false) } }
+                } header: { Text("Waiting for you") } footer: { Text("Connected to your Mac (code \(p.code)). Only your Mac and this device can read what is sent.") }
                 Section { Button("Forget this Mac", role: .destructive) { link.forgetByTap() } }
             } else {
                 if ThisMac.here { Section { Text("On a Mac there is no code to scan. In Settings, connect this app to your Mac: then Claude\u{2019}s questions come here by themselves.") } } else { Section {
@@ -72,14 +74,24 @@ public struct PhoneApprovalsView: View {
     @ViewBuilder private func row(_ pr: PhoneRelay.Prompt) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(PhoneRelay.shown(pr.what.isEmpty ? pr.tool : pr.what)).font(.headline)
+            // to-do #4150: a cut text is said to be one before it, and folded, so Deny is on screen; a whole one is always whole
+            if !pr.allowable { Text(AskCard.Limit.tooLong.words() + (monitor == nil ? "" : " " + AskCard.leaveWords)).font(.subheadline).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("phone.tooLong") }
             Text(PhoneRelay.shown(pr.tool + ": " + pr.command)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                .lineLimit(pr.allowable || opened.contains(pr.ask) ? nil : 4)
+            if !pr.allowable {
+                Button { opened.formSymmetricDifference([pr.ask]) } label: { Text(opened.contains(pr.ask) ? "Show less" : "Show all").font(.footnote).frame(minHeight: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.borderless).accessibilityIdentifier("phone.showAll")
+            }
             if !pr.reason.isEmpty { Text("Blocked because: " + PhoneRelay.shown(pr.reason)).font(.footnote) }
             Text([pr.worker.isEmpty ? "" : "worker " + PhoneRelay.shown(pr.worker), pr.repo.isEmpty ? "" : "repo " + PhoneRelay.shown(pr.repo)].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary)
-            if !pr.allowable { Text("Too long to show in full here: allow it on the Mac.").font(.caption).foregroundStyle(.orange) }
             HStack {
                 Button(role: .destructive) { decide(pr, false) } label: { Text("Deny").frame(minHeight: 32) }.buttonStyle(.bordered)
-                Button { decide(pr, true) } label: { Text("Allow").frame(minHeight: 32) }.buttonStyle(.borderedProminent).disabled(!pr.allowable)
+                if pr.allowable {
+                    Button { decide(pr, true) } label: { Text("Allow").frame(minHeight: 32) }.buttonStyle(.borderedProminent)
+                } else if let monitor {   // never an Allow that cannot work; Leave it puts it away here (the board too), and nobody is told
+                    Button { monitor.hide(id: pr.ask); link.putAway(pr.ask) } label: { Text("Leave it").frame(minHeight: 32) }.buttonStyle(.bordered).accessibilityIdentifier("phone.leave")
+                }
             }.disabled(busy.contains(pr.ask))
         }
     }
@@ -89,7 +101,7 @@ public struct PhoneApprovalsView: View {
         switch o.step(link.prompts) {
         case .wait: return
         case .answer(let pr, let allow): open = nil; decide(pr, allow)
-        case .allowOnMac: open = nil; openNote = "Too long to show in full here: allow it on the Mac, or deny it below."
+        case .allowOnMac: open = nil; openNote = AskCard.Limit.tooLong.words()
         }
     }
 

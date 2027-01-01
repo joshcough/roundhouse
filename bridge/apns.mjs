@@ -67,6 +67,15 @@ export const ASK_CATEGORY = "NR_ASK";
 // The same two buttons for a device on the relay (to-do #337): each opens the app on that card, which signs the answer
 // with the approve key behind Face ID (the decision listener a background button uses is out of the relay's reach).
 export const ASK_APP_CATEGORY = "NR_ASK_APP";
+// To-do #4150: a card whose text was cut for the phone (`phone.cut`, server.mjs phoneSend) cannot be allowed there, and the
+// two buttons come only as a pair: a device on the relay gets it without them, and the words say where. A tap opens the card.
+export const CUT_WORDS = "too long for the phone: allow it on the Mac";
+export function forRelay(o, a) {
+  if (!o.aps.category) return o;
+  if (!(a.phone && a.phone.cut)) return {...o, aps: {...o.aps, category: ASK_APP_CATEGORY}};
+  const {category, ...aps} = o.aps;
+  return {...o, aps: {...aps, alert: {...aps.alert, body: aps.alert.body + " \u00b7 " + CUT_WORDS}}};
+}
 // How a push ranks itself (O5): a card breaks through a Focus (time-sensitive; it expires unseen otherwise), a note and a
 // to-do do not. The badge (`badge` below) is the device's app's unread chat notes (to-do #2424), the same number the apps set.
 export function askAps(a, alert, badge) {
@@ -186,7 +195,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     const base = {aps: askAps(a, alert, null), ask: a.id, app: a.app};
     return pushAll(targets, d => {
       const o = badged(forDevice(base, d), d);
-      return o.aps.category && d.road === "relay" ? {...o, aps: {...o.aps, category: ASK_APP_CATEGORY}} : o; // a copy: base serves every device
+      return d.road === "relay" ? forRelay(o, a) : o; // a copy: base serves every device
     }, String(a.id).slice(0, 64), Math.floor(a.expiresAt / 1000), t);
   }
 

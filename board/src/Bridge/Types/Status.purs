@@ -15,6 +15,7 @@ module Bridge.Types.Status
   , decodeStatus
   , decodeCard
   , decodeHold
+  , PhoneLimit
   , approvalsOffText
   ) where
 
@@ -37,7 +38,11 @@ type QuestionCard = { id :: String, app :: String, questions :: Array CardQuesti
 -- | `retry`: a worker's refusal card (auto mode refused its call; Retry lets it try once more). `reason`: the refusal's.
 -- | head, allow, deny: the card's head and button words as the bridge decided them (bridge/cardtext.mjs cardHead,
 -- | cardButtons; convention audit B1); Nothing from an older bridge, which keeps the board's own words.
-type Hold = { id :: String, kind :: String, tool :: String, summary :: String, worker :: String, reason :: String, retry :: Boolean, what :: String, head :: Maybe String, allow :: Maybe String, deny :: Maybe String }
+-- | phone: what a paired phone can do with it (to-do #4150); Nothing: not sent to one, or an older bridge.
+type Hold = { id :: String, kind :: String, tool :: String, summary :: String, worker :: String, reason :: String, retry :: Boolean, what :: String, head :: Maybe String, allow :: Maybe String, deny :: Maybe String, phone :: Maybe PhoneLimit }
+
+-- | cut: the phone did not get the whole text, so it can only deny it; until: the end of its time to answer, epoch ms.
+type PhoneLimit = { cut :: Boolean, until :: Number }
 
 -- | The words for the AI state (views/words.mjs aiText, by FFI; thin bridge M5): the label beside the dot ("" when
 -- | listening), its tooltip, the line over the chat (Nothing when listening). Made by the board from `aiState`; the
@@ -140,7 +145,7 @@ decodeHold j = do
     nonEmpty k = case str o k of
       Just "" -> Nothing
       v -> v
-  pure { id, kind: strOr "permission" o "kind", tool: strOr "" o "tool", summary: strOr "" o "summary", worker: strOr "" o "worker", reason: strOr "" o "reason", retry: boolOr false o "retry", what, head: nonEmpty "head", allow: nonEmpty "allow", deny: nonEmpty "deny" }
+  pure { id, kind: strOr "permission" o "kind", tool: strOr "" o "tool", summary: strOr "" o "summary", worker: strOr "" o "worker", reason: strOr "" o "reason", retry: boolOr false o "retry", what, head: nonEmpty "head", allow: nonEmpty "allow", deny: nonEmpty "deny", phone: field o "phone" >>= obj >>= \p -> num p "until" <#> { cut: boolOr false p "cut", until: _ } }
 
 -- | An older bridge sends no `notices`: the two it had words for, from its own fields.
 legacyNotices :: Obj -> Array Notice

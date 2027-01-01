@@ -1,0 +1,1 @@
+- A permission card that is too long for the phone, or whose 5 minutes there are over, no longer looks as if the phone could allow it: the status says so for each card (`phone: {cut, until}`), the board's card and header say why and where, and a cut card's notification on a relay device comes without Allow and Deny (to-do #4150).

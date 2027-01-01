@@ -122,6 +122,16 @@ final class PhoneRelayTests: XCTestCase {
         let cut = PhoneRelay.Prompt(ask: "c3", kind: "", tool: "", what: "", command: "", reason: "", repo: "", worker: "", expiresAt: later, allowable: false, ph: "x")
         do { try await link.answer(cut, allow: true); XCTFail("an Allow of a cut prompt") } catch {}
 
+        // Leave it (to-do #4150): gone from this device, nothing posted, and the same prompt read again does not come back
+        relay.add(ch.toPhone, out("prompt", ["ask": "card-5", "tool": "Bash", "expiresAt": later, "allowable": false]))
+        await link.refresh()
+        XCTAssertEqual(link.prompts.map(\.ask), ["card-5"])
+        let posted = relay.topics[ch.toBridge]!.count
+        link.putAway("card-5")
+        relay.add(ch.toPhone, out("prompt", ["ask": "card-5", "tool": "Bash", "expiresAt": later, "allowable": false]))
+        await link.refresh()
+        XCTAssertTrue(link.prompts.isEmpty); XCTAssertEqual(relay.topics[ch.toBridge]!.count, posted)
+
         // several devices (to-do #341): a card on screen here that another device answered first goes, and says who
         relay.add(ch.toPhone, out("prompt", ["ask": "card-4", "tool": "Bash", "expiresAt": later, "allowable": true]))
         await link.refresh()

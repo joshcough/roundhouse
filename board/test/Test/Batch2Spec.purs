@@ -143,28 +143,28 @@ spec = do
       map (map holdWhat <<< _.holds) st `shouldEqual` Just [ "Close merge request !68 on GitLab" ]
       map (map holdCmd <<< _.holds) st `shouldEqual` Just [ "glab api -X PUT x | node -e y" ]
       map (map holdWhy <<< _.holds) st `shouldEqual` Just [ "Blocked because: writes to a shared remote" ]
-      holdWhat { id: "a", kind: "permission", tool: "Bash", summary: "ls", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Run a shell command"
-      holdWhat { id: "a", kind: "permission", tool: "WebFetch", summary: "x", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Use WebFetch"
+      holdWhat { id: "a", kind: "permission", tool: "Bash", summary: "ls", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Run a shell command"
+      holdWhat { id: "a", kind: "permission", tool: "WebFetch", summary: "x", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Use WebFetch"
     it "an ask without `what` does not decode into a card (the bridge always stores it)" do
       map (map _.id <<< _.holds) (decodeStatus (json """{"aiState":"live","asks":[{"id":"a","kind":"blocked","tool":"Bash","summary":"ls"}]}""")) `shouldEqual` Just []
     it "the card draws from one CardText: words, command, reason" do
       let st = decodeStatus (json """{"aiState":"live","asks":[{"id":"a","kind":"blocked","tool":"Bash","what":"Close merge request !68 on GitLab","summary":"glab api x","reason":"shared remote"}]}""")
       map (map cardTextOf <<< _.holds) st `shouldEqual` Just [ { what: "Close merge request !68 on GitLab", command: "glab api x", why: "Blocked because: shared remote" } ]
     it "the card's head names what it asks" do
-      holdHead { id: "a", kind: "permission", tool: "Bash", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Claude asks to use Bash"
-      holdHead { id: "a", kind: "blocked", tool: "Bash", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Auto mode blocked this"
-      holdHead { id: "a", kind: "permission", tool: "ExitPlanMode", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Claude asks you to approve its plan"
+      holdHead { id: "a", kind: "permission", tool: "Bash", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Claude asks to use Bash"
+      holdHead { id: "a", kind: "blocked", tool: "Bash", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Auto mode blocked this"
+      holdHead { id: "a", kind: "permission", tool: "ExitPlanMode", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Claude asks you to approve its plan"
     it "a worker's card names the worker; its command shows whole, as the main session's" do
       let st = decodeStatus (json """{"aiState":"live","asks":[{"id":"perm-00002","kind":"permission","tool":"Bash","summary":"GH_TOKEN=abc gh api /x","what":"Call GitHub","worker":"Fix the build"}]}""")
       map (map holdHead <<< _.holds) st `shouldEqual` Just [ "Agent \"Fix the build\" asks to use Bash" ]
       map (map holdLine <<< _.holds) st `shouldEqual` Just [ "Bash: GH_TOKEN=abc gh api /x" ]
-      holdHead { id: "a", kind: "blocked", tool: "Bash", summary: "", worker: "Fix", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Auto mode blocked agent \"Fix\""
-      holdLine { id: "a", kind: "permission", tool: "Bash", summary: "ls", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Bash: ls"
+      holdHead { id: "a", kind: "blocked", tool: "Bash", summary: "", worker: "Fix", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Auto mode blocked agent \"Fix\""
+      holdLine { id: "a", kind: "permission", tool: "Bash", summary: "ls", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Bash: ls"
     it "a worker's refusal card: named by the worker, the command whole with the classifier's reason, and asks to retry" do
       let st = decodeStatus (json """{"aiState":"live","macConfirm":true,"asks":[{"id":"blk-000002","kind":"blocked","retry":true,"tool":"Bash","summary":"git push --force origin main","what":"Force-push main","reason":"[Destructive]","worker":"Fix the build"}]}""")
       map (map holdHead <<< _.holds) st `shouldEqual` Just [ "Agent \"Fix the build\" was refused" ]
       map (map holdLine <<< _.holds) st `shouldEqual` Just [ "Bash: git push --force origin main — [Destructive]. Let it retry?" ]
-      holdLine { id: "a", kind: "blocked", tool: "Bash", summary: "x", worker: "", reason: "r", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Bash: x"
+      holdLine { id: "a", kind: "blocked", tool: "Bash", summary: "x", worker: "", reason: "r", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing, phone: Nothing } `shouldEqual` "Bash: x"
   describe "pictures" do
     it "only the bridge's id syntax becomes a path" do
       validImageId "img_abc123" `shouldEqual` true

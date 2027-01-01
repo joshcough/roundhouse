@@ -407,13 +407,14 @@ cardWords c =
   in
     "Question. " <> body <> (if answersOnTap c then " Say the option or its number." else " This one needs the screen.")
 
--- | An Allow / Deny card as it is read: never decided by voice; hands-free ends after it.
+-- | An Allow / Deny card as it is read: never decided by voice, nor said that it can be allowed here (to-do #4150: a
+-- | long one cannot); hands-free ends after it.
 holdWords :: Hold -> String
 holdWords h =
   let
     what = fromMaybe (if h.what /= "" then h.what else h.summary) (agentWords <$> h.head)
   in
-    "Claude needs permission. " <> trim what <> ". Allow or deny it on the screen. Hands-free is off."
+    "Claude needs permission. " <> trim what <> ". See the card on the screen. Hands-free is off."
 
 -- | The one line that says what hands-free is doing now (to-do #3255; Nothing: it is off and has nothing to say). `level`:
 -- | with the little bar the microphone moves. `off`: it ended, and why; the line stays until he touches it or turns

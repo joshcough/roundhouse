@@ -497,6 +497,20 @@ test("apns #337: a device on the relay gets NR_ASK_APP on a card; a direct one k
   assert.equal(cat(TOKEN, "ask-q"), undefined);
 });
 
+test("apns #4150: a card cut for the phone has no Allow on a relay device's notification, and says why; a direct device keeps both", async t => {
+  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
+  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"}, {relay: true});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN2, env: "development"});
+  const card = (id, cut) => ({id, app: "chat", kind: "permission", tool: "Bash", summary: "ls", what: "Write the tests", expiresAt: Date.now() + 60000, phone: {cut, until: Date.now() + 60000}});
+  await p.notifyAsk(card("ask-cut", true)); await p.notifyAsk(card("ask-whole", false));
+  const aps = (tok, ask) => F.seen.map(s => ({tok: s.headers[":path"], o: JSON.parse(s.body)})).find(x => x.tok.endsWith(tok) && x.o.ask === ask).o.aps;
+  assert.equal(aps(TOKEN, "ask-cut").category, undefined);
+  assert.match(aps(TOKEN, "ask-cut").alert.body, /^Write the tests .*too long for the phone: allow it on the Mac$/);
+  assert.equal(aps(TOKEN2, "ask-cut").category, "NR_ASK"); assert.doesNotMatch(aps(TOKEN2, "ask-cut").alert.body, /too long/);
+  assert.equal(aps(TOKEN, "ask-whole").category, "NR_ASK_APP"); assert.doesNotMatch(aps(TOKEN, "ask-whole").alert.body, /too long/);
+});
+
 test("apns #3668: a device whose live Mac is another one (icon: false) gets its pushes without a number, and no number-only push", async t => {
   const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
   const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}, badge: () => 15});

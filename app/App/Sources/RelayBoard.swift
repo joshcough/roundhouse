@@ -50,10 +50,18 @@ enum RelayBoard {
 
     /// To-do #3071: where a card is answered now, and the one count of those that wait (BridgeChat CardRoad).
     static func cardRoad(_ monitor: BridgeMonitor) -> CardRoad { CardRoad.of(relay: on(), decides: monitor.decideUrl != nil, paired: link.paired != nil) }
-    static func waiting(_ monitor: BridgeMonitor) -> Int {
+    static func waiting(_ monitor: BridgeMonitor) -> CardRoad.Waiting {
         // a card answered here is still listed by the bridge until its next status: not counted again
         let road = cardRoad(monitor), asks = road == .paired ? link.notHere(monitor.asks) : monitor.asks
-        return road.waiting(relay: on(), asks: asks.map(\.id), prompts: link.prompts.map(\.ask))
+        return road.waiting(relay: on(), asks: asks, prompts: link.prompts)
+    }
+    /// Whether this device cannot allow that card (to-do #4150): the board's Leave it is taken for these only.
+    static func cannotAllow(_ card: AskCard, _ monitor: BridgeMonitor) -> Bool {
+        switch cardRoad(monitor) {
+        case .none: return true
+        case .direct: return false
+        case .paired: return card.limit() != nil || link.prompts.contains { $0.ask == card.id && !$0.allowable }
+        }
     }
     /// Fresh cards for the button and the sheet: the bridge's own, and the relay's prompts where those are what he answers.
     static func refreshCards(_ monitor: BridgeMonitor) async {
@@ -81,10 +89,11 @@ struct CardsButton: View {
     @ObservedObject var link: PhoneLink
     let open: () -> Void
     /// Nothing to answer here: not the row's primary button.
-    private var quiet: Bool { RelayBoard.cardRoad(monitor) == .none }
+    private func quiet(_ n: CardRoad.Waiting) -> Bool { RelayBoard.cardRoad(monitor) == .none || n.here == 0 }
 
     var body: some View {
-        if let words = PermissionCardsView.capsuleWords(RelayBoard.waiting(monitor), road: RelayBoard.cardRoad(monitor)) {
+        let n = RelayBoard.waiting(monitor), quiet = quiet(n)
+        if let words = PermissionCardsView.capsuleWords(n.here, mac: n.mac, road: RelayBoard.cardRoad(monitor)) {
             Button(action: open) {
                 Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
                     .foregroundStyle(quiet ? RoundhouseTheme.text : .white)

@@ -24,6 +24,10 @@ node <roundhouse>/tools/bridge.mjs --install-ask "Notes" --device "Kitchen iPad"
 node <roundhouse>/tools/bridge.mjs --install-done "Notes" --device "Kitchen iPad" --version "1.4 (212)"
 ```
 
+`app/tools/install-ask.sh` is a small piece of shell that does both: copy it beside your script; its first lines say how to
+use it. It finds Roundhouse in `ROUNDHOUSE_DIR`, beside the script's repo or in `~/src/roundhouse`, and lets the install go
+ahead when there is none.
+
 - `--install-ask` prints one line and exits 0 for `go`, 75 for `wait` (what waits is now on the list), 2 when the app,
   device or version is missing. A bridge that is down, or too old to know the command, answers `go`.
 - Always use the same names for the app and the device: they are what the list and the exceptions show. A newer version

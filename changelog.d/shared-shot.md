@@ -1,0 +1,1 @@
+- The shared chat for other apps: `CaptureButton(always: true)` keeps the Screenshot button on the screen when no Mac is connected. A tap then says in one sentence what is missing and leads to the app's AI settings, where there was no button before. `captureSheet(active:)` is for an app that shows the chat itself as a sheet.

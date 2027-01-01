@@ -16,6 +16,7 @@ final class CaptureTests: XCTestCase {
         var appName = "Test App"
         var appId = "tuner"
         var singleAI = true
+        var terminalTab = true
         var from: String? = "Song editor, bar 12"
         var captureFrom: (() -> String)? { from.map { f in { f } } }
     }
@@ -150,6 +151,41 @@ final class CaptureTests: XCTestCase {
         let old = model(url: plain.url)
         await old.monitor.tick()
         XCTAssertFalse(old.captureOffered, "a server that takes no messages for Claude")
+    }
+
+    /// `CaptureButton(always: true)`: with no Mac a tap says what is missing, in one sentence, and takes no picture. A Mac that is only
+    /// away is not missing. An app whose chat is never Claude's on a Mac has no button at all.
+    func testWithoutAMacTheButtonSaysWhatIsMissing() async {
+        let none = model(url: "https://\(BridgeConfig.noBridgeHost)/")
+        XCTAssertTrue(none.capturePossible)
+        XCTAssertTrue(none.captureLacksMac, "no address and no pairing: known before anybody is asked")
+        none.capture.openWithoutMac()
+        XCTAssertTrue(none.capture.isOpen); XCTAssertTrue(none.capture.lacksMac); XCTAssertNil(none.capture.shot)
+        XCTAssertFalse(none.capture.canTake, "one sheet at a time"); XCTAssertFalse(none.capture.canSend)
+        none.capture.open(picture); XCTAssertNil(none.capture.shot)
+        none.capture.close()
+        XCTAssertFalse(none.capture.isOpen); XCTAssertTrue(none.capture.canTake)
+        XCTAssertEqual(CaptureWords.noMac, "Screenshots go to Claude Code on your Mac, and this app is not connected to one yet.")
+
+        let m = model()
+        XCTAssertFalse(m.captureLacksMac, "nobody has answered yet: the sheet finds out")
+        await m.monitor.tick(); XCTAssertFalse(m.captureLacksMac)
+        stub.goOffline(); await m.monitor.tick(); XCTAssertFalse(m.captureLacksMac, "asleep is not missing")
+
+        let plain = StubBridge(); try? plain.start(); defer { plain.stop() }
+        plain.setCapabilities(terminal: false)
+        let old = model(url: plain.url); await old.monitor.tick()
+        XCTAssertTrue(old.captureLacksMac, "it answers, and takes no messages for Claude")
+
+        let store = Host(); store.terminalTab = false
+        XCTAssertFalse(model(store).capturePossible)
+    }
+
+    /// A Mac paired through the relay has no address: it is not missing.
+    func testAPairedMacWithoutAnAddressIsNotMissing() async {
+        NativeRelay.shared.install(mode: { .auto }, paired: { true }, via: { _ in nil })
+        defer { NativeRelay.shared.uninstall() }
+        XCTAssertFalse(model(url: "https://\(BridgeConfig.noBridgeHost)/").captureLacksMac)
     }
 
     /// A filled password field and a marked view are painted over; an empty one and an ordinary field are not.

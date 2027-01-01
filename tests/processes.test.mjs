@@ -25,7 +25,7 @@ function world(t, agents) {
   fs.mkdirSync(path.join(light, "jobs"), {recursive: true}); fs.mkdirSync(wt);
   fs.writeFileSync(path.join(light, "limits"), "max=1\n");
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(LIGHT_|NR_HOOK_STATE|ROUNDHOUSE_|CLAUDE)/.test(k)));
-  const w = {state, light, wt, env: {...base, NR_HOOK_STATE: state, LIGHT_POLL_SECS: "1", LIGHT_LANE: "big"},
+  const w = {state, light, wt, env: {...base, NR_HOOK_STATE: state, LIGHT_BATTERY_CMD: "true", LIGHT_POLL_SECS: "1", LIGHT_LANE: "big"},
     jobs: list => fs.writeFileSync(path.join(state, "agents.json"), JSON.stringify({agents: list})),
     start: (cmd, args, more = {}, cwd = wt) => { const c = spawn(cmd, args, {cwd, env: {...w.env, ...more}, detached: true, stdio: ["ignore", "ignore", "ignore"]}); groups.push(c.pid); return c; },
     box: () => JSON.parse(fs.readFileSync(path.join(state, "agents.json"), "utf8")),
@@ -235,7 +235,7 @@ test("bridge: GET /v1/processes serves the records; Stop is his own tap only, an
   const dir = tempDir(t, "rh-processes-bridge-"), RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
   const {port} = await startBridgeProc(t, {script: RUN, args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TICK_MS: "3600000"}});
   const req = (method, p, headers = {}) => new Promise((ok, no) => { const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...headers}}, res => { let s = ""; res.on("data", d => s += d); res.on("end", () => ok({status: res.statusCode, text: s})); }); r.on("error", no); r.end(method === "POST" ? "{}" : undefined); });
-  const c = spawn("bash", [LIGHT, "sleep", "309"], {env: {...process.env, LIGHT_HELD: "", LIGHT_DIR: path.join(dir, "jobs/state/light"), ROUNDHOUSE_JOB_ID: ""}, stdio: "ignore", detached: true}); t.after(() => { try { process.kill(-c.pid, "SIGKILL"); } catch { /* stopped */ } });
+  const c = spawn("bash", [LIGHT, "sleep", "309"], {env: {...process.env, LIGHT_HELD: "", LIGHT_BATTERY_CMD: "true", LIGHT_DIR: path.join(dir, "jobs/state/light"), ROUNDHOUSE_JOB_ID: ""}, stdio: "ignore", detached: true}); t.after(() => { try { process.kill(-c.pid, "SIGKILL"); } catch { /* stopped */ } });
   let p; for (let i = 0; i < 100 && !(p && p.state === "running"); i++) { await sleep(100); p = JSON.parse((await req("GET", "/v1/processes")).text).processes[0]; }
   assert.deepEqual([p.cmd, p.state, p.known, p.pid], ["sleep 309", "running", true, c.pid]);
   assert.equal((await req("POST", `/v1/processes/${p.id}/stop`)).status, 403); assert.ok(alive(c.pid));

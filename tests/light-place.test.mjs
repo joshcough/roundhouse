@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function world() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "light-place-")), order = path.join(dir, "order"), mem = path.join(dir, "mem"), kids = [];
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(LIGHT_|NR_HOOK_STATE|ROUNDHOUSE_)/.test(k)));
-  const env = {...base, LIGHT_DIR: dir, LIGHT_POLL_SECS: "1", LIGHT_MAX: "1", LIGHT_LANE: "big", LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 0", LIGHT_LOAD_MAX: "99", LIGHT_MEM_CMD: `cat ${mem}`};
+  const env = {...base, LIGHT_DIR: dir, LIGHT_BATTERY_CMD: "true", LIGHT_POLL_SECS: "1", LIGHT_MAX: "1", LIGHT_LANE: "big", LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 0", LIGHT_LOAD_MAX: "99", LIGHT_MEM_CMD: `cat ${mem}`};
   fs.writeFileSync(mem, "1 0");
   const w = {dir, env, mem,
     ask: (name, more = {}) => { const c = spawn("bash", [LIGHT, "sh", "-c", `echo ${name} >> ${order}`], {env: {...env, ...more}}); const j = {c, name, err: "", ended: new Promise(r => c.on("exit", code => r(code)))}; c.stderr.on("data", d => j.err += d); kids.push(c); return j; },

@@ -15,7 +15,7 @@ const LIGHT = path.join(ROOT, "tools/light.sh");
 const lockDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "light-test-"));
 // every LIGHT_* the caller runs under is dropped (pr-gate runs this file inside light.sh with LIGHT_HELD and LIGHT_TIMEOUT_SECS set;
 // an inherited LIGHT_TIMEOUT_SECS made light.sh run the command under its timer, so the slot held the timer's pid)
-const envFor = (dir, more = {}) => { const e = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LIGHT_"))); return {...e, LIGHT_DIR: dir, LIGHT_POLL_SECS: "1", ...more}; };
+const envFor = (dir, more = {}) => { const e = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LIGHT_"))); return {...e, LIGHT_DIR: dir, LIGHT_POLL_SECS: "1", LIGHT_BATTERY_CMD: "true", ...more}; };
 const light = (dir, args, more = {}, opts = {}) => spawnSync("bash", [LIGHT, ...args], {env: envFor(dir, more), encoding: "utf8", timeout: 20000, ...opts});
 const hold = (dir, i, pid) => { fs.rmSync(path.join(dir, `slot.${i}`), {recursive: true, force: true}); fs.mkdirSync(path.join(dir, `slot.${i}`)); fs.writeFileSync(path.join(dir, `slot.${i}`, "pid"), `${pid}\n`); };
 const deadPid = () => { const r = spawnSync("sh", ["-c", "echo $$"], {encoding: "utf8"}); return +r.stdout.trim(); }; // gone once it printed

@@ -39,7 +39,7 @@ function world(t) {
     return {at, push};
   };
   const conf = (repos, more = {}) => fs.writeFileSync(path.join(state, "nightly-suites.json"), JSON.stringify({start: "00:00", end: "00:00", quiet: {idleMinutes: 30, power: true}, root: path.join(dir, "root"), repos, ...more}));
-  const env = {...clean, ...GIT, PATH: bin + ":" + process.env.PATH, OUT: out, NR_HOOK_STATE: state, LIGHT_POLL_SECS: "1", NIGHTLY_POLL_MS: "100", NIGHTLY_IDLE_CMD: `cat ${idle}`, NIGHTLY_POWER_CMD: `test -f ${power}`, NIGHTLY_CLI: cli, NIGHTLY_SIM_SILENT: path.join(bin, "sim-silent")};
+  const env = {...clean, ...GIT, PATH: bin + ":" + process.env.PATH, OUT: out, NR_HOOK_STATE: state, LIGHT_POLL_SECS: "1", LIGHT_BATTERY_CMD: "true", NIGHTLY_POLL_MS: "100", NIGHTLY_IDLE_CMD: `cat ${idle}`, NIGHTLY_POWER_CMD: `test -f ${power}`, NIGHTLY_CLI: cli, NIGHTLY_SIM_SILENT: path.join(bin, "sim-silent")};
   const go = (...a) => spawnSync(process.execPath, [TOOL, ...a], {encoding: "utf8", env});
   const start = (more = {}, ...a) => { const p = spawn(process.execPath, [TOOL, ...a], {env: {...env, ...more}, stdio: ["ignore", "pipe", "pipe"], detached: true}); p.text = ""; p.stdout.on("data", d => p.text += d); p.stderr.on("data", d => p.text += d); p.done = new Promise(r => p.once("exit", c => r(c))); stopFirst(t, p); return p; };
   const st = () => JSON.parse(fs.readFileSync(path.join(state, "nightly-suites-state.json"), "utf8"));

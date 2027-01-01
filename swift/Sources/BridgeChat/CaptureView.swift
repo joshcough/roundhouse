@@ -15,19 +15,17 @@ public struct CaptureButtonStyle: ButtonStyle {
     }
 }
 
-/// One tap: a picture of this screen and the sheet to send it. With no Mac connected there is no button, or with `always` a tap
-/// says what is missing and leads to the app's AI settings; an app whose chat is never Claude's on a Mac has no button either way. `says`: the word "Screenshot" beside the icon, where the bar has room for it.
-public struct CaptureButton<Style: ButtonStyle>: View {
+/// The camera button with a label and a style of the app's own: `CaptureTap(model: ai) { Image(systemName: CaptureWords.symbol) }
+/// .buttonStyle(.bordered)`, for a bar of system buttons. What it does, and when it is there: `CaptureButton`.
+public struct CaptureTap<Label: View>: View {
     private let model: AIWindowModel
-    private let says: Bool
-    private let style: Style
     private let id: String
     private let always: Bool
+    private let label: Label
     @Environment(\.dynamicTypeSize) private var size
 
-    /// `id`: its accessibility id, for a second button on the same screen (a full-screen sheet's own).
-    public init(model: AIWindowModel, says: Bool = false, style: Style, id: String = BridgeChatID.capture, always: Bool = false) {
-        self.model = model; self.says = says; self.style = style; self.id = id; self.always = always
+    public init(model: AIWindowModel, id: String = BridgeChatID.capture, always: Bool = true, @ViewBuilder label: () -> Label) {
+        self.model = model; self.id = id; self.always = always; self.label = label()
     }
 
     public var body: some View {
@@ -37,19 +35,38 @@ public struct CaptureButton<Style: ButtonStyle>: View {
                 if model.captureLacksMac { model.capture.openWithoutMac(); return }
                 // a moment for the button to come up again: the picture is the screen as it was, without a pressed button
                 Task { try? await Task.sleep(for: .milliseconds(120)); model.capture.take(text: size) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "camera.viewfinder")
-                    if says { Text(CaptureWords.short).lineLimit(1).fixedSize() }
-                }
-            }
-            .buttonStyle(style)
+            } label: { label }
             .disabled(!model.capture.canTake)
             .help(CaptureWords.button)
             .accessibilityLabel(CaptureWords.button)
             .accessibilityIdentifier(id)
         }
         #endif
+    }
+}
+
+/// One tap: a picture of this screen and the sheet to send it. With no Mac connected there is no button, or with `always` a tap
+/// says what is missing and leads to the app's AI settings; an app whose chat is never Claude's on a Mac has no button either way. `says`: the word "Screenshot" beside the icon, where the bar has room for it.
+public struct CaptureButton<Style: ButtonStyle>: View {
+    private let model: AIWindowModel
+    private let says: Bool
+    private let style: Style
+    private let id: String
+    private let always: Bool
+
+    /// `id`: its accessibility id, for a second button on the same screen (a full-screen sheet's own).
+    public init(model: AIWindowModel, says: Bool = false, style: Style, id: String = BridgeChatID.capture, always: Bool = false) {
+        self.model = model; self.says = says; self.style = style; self.id = id; self.always = always
+    }
+
+    public var body: some View {
+        CaptureTap(model: model, id: id, always: always) {
+            HStack(spacing: 6) {
+                Image(systemName: CaptureWords.symbol)
+                if says { Text(CaptureWords.short).lineLimit(1).fixedSize() }
+            }
+        }
+        .buttonStyle(style)
     }
 }
 
@@ -91,7 +108,7 @@ private struct CaptureSheetHost: ViewModifier {
                 if active, let j = capture.join { AccessibilityNotification.Announcement(j.words).post() }
             }
             .sheet(isPresented: Binding(get: { active && capture.isOpen }, set: { if !$0 { capture.close() } }), onDismiss: { let go = next; next = nil; go?() }) {
-                CaptureSheets(capture: capture, settings: settings.map { go in { next = go; capture.close() } }, openChat: openChat)
+                CaptureSheets(capture: capture, settings: settings.map { go in { next = go; capture.close() } }, openChat: openChat.map { go in { next = go } })
             }
     }
 }

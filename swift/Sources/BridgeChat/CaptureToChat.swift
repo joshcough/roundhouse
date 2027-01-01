@@ -12,6 +12,7 @@ import SwiftUI
 public enum CaptureWords {
     public static let button = "Send a screenshot to Claude"
     public static let short = "Screenshot"
+    public static let symbol = "camera.viewfinder"
     public static let title = "Send this screen to Claude"
     public static let note = "Add a note (optional)"
     public static let sent = "Sent to Claude"

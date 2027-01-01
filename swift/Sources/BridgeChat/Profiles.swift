@@ -453,6 +453,7 @@ public struct ProfilesView: View {
     @State private var url = ""
     @State private var token = ""
     @State private var renaming: UUID?
+    @State private var deleting: UUID?
 
     public init(profiles: BridgeProfiles, switched: @escaping () -> Void, pairRelay: @escaping () -> Void) {
         self.profiles = profiles; self.switched = switched; self.pairRelay = pairRelay
@@ -466,6 +467,37 @@ public struct ProfilesView: View {
             if let e = profiles.error { Text(e).font(.footnote).foregroundStyle(.red) }
         }
         .padding(.bottom, 8)
+        .onChange(of: profiles.activeID) { _, now in if deleting == now { deleting = nil } }   // the Mac in use cannot be deleted: the question is gone, not waiting
+    }
+
+    /// A held Mac's menu.
+    @ChatMenuBuilder static func menu(of p: BridgeProfile, in profiles: BridgeProfiles, rename: @escaping () -> Void, ask: @escaping () -> Void) -> [ChatMenuItem] {
+        ChatMenuRow("Rename", systemImage: "pencil", action: rename)
+        if p.id != profiles.activeID { ChatMenuDivider(); ChatMenuRow("Delete", systemImage: "trash", role: .destructive, action: ask) }
+    }
+
+    /// The web board's words (ConnectionSettings.purs).
+    static func deleteQuestion(_ p: BridgeProfile) -> String {
+        "Delete \(p.name)? This device stops reaching that Mac." + (p.pairing == nil ? "" : " To use it again, pair again.")
+    }
+
+    /// What Delete asks, in the row's place: nothing is deleted before the answer.
+    private func deleteAsk(_ p: BridgeProfile) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(Self.deleteQuestion(p)).font(.body).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(BridgeChatID.profileDeleteAsk)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { deleteAnswers(p) }
+                VStack(alignment: .leading, spacing: 10) { deleteAnswers(p) }
+            }
+        }
+        .padding(.vertical, 8)
+    }
+    @ViewBuilder private func deleteAnswers(_ p: BridgeProfile) -> some View {
+        Button("Cancel") { deleting = nil }
+            .buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.profileDeleteKeep)
+        Button("Delete \(p.name)", role: .destructive) { deleting = nil; profiles.remove(p.id) }
+            .buttonStyle(NightButton(kind: .destructive)).accessibilityIdentifier(BridgeChatID.profileDeleteConfirm)
     }
 
     @ViewBuilder private func row(_ p: BridgeProfile) -> some View {
@@ -477,6 +509,8 @@ public struct ProfilesView: View {
                     .onSubmit { profiles.rename(p.id, to: name); renaming = nil }
                 Button("Save") { profiles.rename(p.id, to: name); renaming = nil }.buttonStyle(.bordered)
             }
+        } else if deleting == p.id, !live {
+            deleteAsk(p)
         } else {
             Button {
                 if profiles.switchTo(p.id) { switched() }
@@ -494,10 +528,7 @@ public struct ProfilesView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier(BridgeChatID.profileRow(p.name))
             .accessibilityValue(live ? "in use" : "")
-            .chatContextMenu {
-                ChatMenuRow("Rename", systemImage: "pencil") { name = p.name; renaming = p.id }
-                if !live { ChatMenuDivider(); ChatMenuRow("Delete", systemImage: "trash", role: .destructive) { profiles.remove(p.id) } }
-            }
+            .chatContextMenu { Self.menu(of: p, in: profiles, rename: { name = p.name; renaming = p.id; deleting = nil }, ask: { renaming = nil; deleting = p.id }) }
         }
     }
 

@@ -737,6 +737,7 @@ struct AgentsPanel: View {
             if open { details(a) }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
+        .chatMenuRow()
     }
 
     /// The pictures the agent made (#1653), always on the row: the newest four first as small thumbnails, a tap opens one

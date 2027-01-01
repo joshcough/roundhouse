@@ -54,7 +54,7 @@ public final class LanesStore {
 
     public func hide(_ l: Lane, available: [Lane]) { layout = Lanes.hide(layout, l, available: available) }
     public func show(_ l: Lane) { layout = Lanes.show(layout, l) }
-    public func move(_ l: Lane, right: Bool) { layout = Lanes.move(layout, l, right: right) }
+    public func move(_ l: Lane, right: Bool, available: [Lane] = Lane.allCases) { layout = Lanes.move(layout, l, right: right, available: available) }
     public func wide() { layout = Lanes.wide(layout, window: width) }
     public func resetWidth(_ l: Lane) { layout = Lanes.resetWidth(layout, l) }
     /// A finished drag (the window draws the drag itself and writes once, when the finger lifts).

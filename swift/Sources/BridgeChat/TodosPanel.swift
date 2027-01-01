@@ -407,6 +407,7 @@ struct TodosPanel: View {
             if wide && open { TodoDetailView(store: store, t: t, wide: true).padding(.leading, Self.indent + 10) }
         }
         .padding(.trailing, 14).padding(.bottom, 10)
+        .chatMenuRow()
     }
 
     /// The row's step number in the accent circle.

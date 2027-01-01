@@ -125,11 +125,12 @@ public enum Lanes {
         return r
     }
 
-    /// ⋯ → Move left / Move right: swaps with the nearest shown lane on that side; none, no change.
-    public static func move(_ l: LanesLayout, _ lane: Lane, right: Bool) -> LanesLayout {
+    /// ⋯ → Move left / Move right: swaps with the nearest shown lane on that side; none, no change. A hidden lane, and one
+    /// this bridge lacks (`available`), is passed over and keeps its place, as on the web board.
+    public static func move(_ l: LanesLayout, _ lane: Lane, right: Bool, available: [Lane] = Lane.allCases) -> LanesLayout {
         guard let i = l.order.firstIndex(of: lane) else { return l }
         let others = right ? Array(l.order.indices.filter { $0 > i }) : Array(l.order.indices.filter { $0 < i }.reversed())
-        guard let j = others.first(where: { !l.hidden.contains(l.order[$0]) }) else { return l }
+        guard let j = others.first(where: { !l.hidden.contains(l.order[$0]) && available.contains(l.order[$0]) }) else { return l }
         var r = l
         r.order.swapAt(i, j)
         return r

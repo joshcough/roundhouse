@@ -172,13 +172,48 @@ import XCTest
         XCTAssertEqual(grown.minY, 548, "a submenu that unfolds does not throw the menu over its button")
     }
 
+    private let menu = CGSize(width: 200, height: 200)
+    /// A held thing's ring and its menu, as the layer places them.
+    private func held(_ f: CGRect, at finger: CGPoint?, row: Bool = false, size: CGSize? = nil) -> (ring: CGRect, menu: CGRect) {
+        let ring = ChatMenuPlacement.ring(held: f, wholeRow: row, visible: screen.insetBy(dx: -8, dy: -6)), s = size ?? menu
+        return (ring, ChatMenuPlacement.frame(anchor: ChatMenuPlacement.anchor(ring: ring, finger: finger, size: s, in: screen), size: s, in: screen))
+    }
+
+    func testTheGapBetweenTheRingAndTheMenuIsTheSameEverywhere() {
+        let chip = CGRect(x: 40, y: 100, width: 160, height: 44), row = CGRect(x: 100, y: 100, width: 900, height: 50)
+        let note = CGRect(x: 40, y: 100, width: 280, height: 150), long = CGRect(x: 100, y: 60, width: 500, height: 400)
+        for (name, f, whole) in [("chip", chip, false), ("row", row, true), ("note", note, false), ("long row", long, true)] {
+            for finger in [CGPoint(x: f.midX, y: f.minY + 20), nil] {
+                let h = held(f, at: finger, row: whole)
+                XCTAssertEqual(h.menu.minY - h.ring.maxY, ChatMenuPlacement.gap, "\(name), finger \(String(describing: finger))")
+            }
+        }
+        let low = held(CGRect(x: 100, y: 600, width: 500, height: 90), at: CGPoint(x: 300, y: 620), row: true)
+        XCTAssertEqual(low.ring.minY - low.menu.maxY, ChatMenuPlacement.gap, "over it")
+        let lowLong = held(CGRect(x: 100, y: 300, width: 500, height: 400), at: CGPoint(x: 300, y: 620), row: true)
+        XCTAssertEqual(lowLong.ring.minY - lowLong.menu.maxY, ChatMenuPlacement.gap, "over a long one")
+    }
+
     func testAHeldThingsMenuHangsFromAChipButFromTheFingerInAWideRow() {
-        let chip = CGRect(x: 40, y: 100, width: 160, height: 44)
-        XCTAssertEqual(ChatMenuPlacement.anchor(held: chip, at: CGPoint(x: 150, y: 120)), chip)
-        let row = ChatMenuPlacement.anchor(held: CGRect(x: 0, y: 100, width: 900, height: 50), at: CGPoint(x: 500, y: 120))
-        XCTAssertEqual(row, CGRect(x: 480, y: 100, width: 40, height: 50))
-        let note = ChatMenuPlacement.anchor(held: CGRect(x: 8, y: 100, width: 280, height: 150), at: CGPoint(x: 60, y: 120))
-        XCTAssertEqual(ChatMenuPlacement.frame(anchor: note, size: CGSize(width: 200, height: 200), in: screen).minY, 254, "under the whole note, not over its last lines")
+        XCTAssertEqual(held(CGRect(x: 40, y: 100, width: 160, height: 44), at: CGPoint(x: 150, y: 120)).menu.minX, 36)
+        XCTAssertEqual(held(CGRect(x: 0, y: 100, width: 900, height: 50), at: CGPoint(x: 500, y: 120), row: true).menu.minX, 480)
+        let all = held(CGRect(x: 100, y: 40, width: 500, height: 680), at: CGPoint(x: 300, y: 200), row: true).menu
+        XCTAssertEqual(all.minY, 200 + 14 + ChatMenuPlacement.gap, "no room beside it: at the finger")
+    }
+
+    func testTheRingStaysInsideARowsListAndTheScreen() {
+        let list = CGRect(x: 400, y: 100, width: 400, height: 500)
+        let r = ChatMenuPlacement.ring(held: CGRect(x: 400, y: 200, width: 400, height: 60), wholeRow: true, visible: list)
+        XCTAssertTrue(list.contains(r), "\(r)"); XCTAssertEqual(r.height, 60, "the whole row")
+        let half = ChatMenuPlacement.ring(held: CGRect(x: 400, y: 570, width: 400, height: 90), wholeRow: true, visible: list)
+        XCTAssertTrue(list.contains(half), "a row half under the list's end: \(half)")
+        XCTAssertEqual(ChatMenuPlacement.ring(held: CGRect(x: 450, y: 200, width: 100, height: 40), wholeRow: false, visible: list), CGRect(x: 446, y: 196, width: 108, height: 48), "off the words")
+    }
+
+    func testRecentActivitySaysBothStates() {
+        let row = { AIWindowContent.recentRow(open: $0) {}.item }
+        XCTAssertEqual(row(false).title, "Show recent activity"); XCTAssertEqual(row(true).title, "Hide recent activity")
+        for open in [false, true] { XCTAssertNil(row(open).checked); XCTAssertEqual(row(open).id, BridgeChatID.recent) }
     }
 
     func testAButtonAtTheRightEndOfAColumnKeepsItsMenuInThere() {

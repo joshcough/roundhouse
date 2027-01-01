@@ -224,10 +224,19 @@ enum ChatMenuPlacement {
             .max { min($0.width, $0.height) < min($1.width, $1.height) } ?? .zero
     }
 
-    /// A held thing's menu goes under or over the whole thing, so it never hides what it is about; one that takes much of the screen, and
-    /// a wide row from side to side: from the finger.
-    static func anchor(held frame: CGRect, at finger: CGPoint) -> CGRect {
-        CGRect(x: frame.width > 300 ? finger.x - 20 : frame.minX, y: frame.height > 240 ? finger.y - 14 : frame.minY,
-               width: frame.width > 300 ? 40 : frame.width, height: frame.height > 240 ? 28 : frame.height)
+    /// The ring around what is held: a little off a thing that stands free (a note, a chip), just inside a `wholeRow`, whose sides are its
+    /// list's. Never past `visible`, the part of the window its list shows.
+    static func ring(held: CGRect, wholeRow: Bool, visible: CGRect) -> CGRect {
+        let r = (wholeRow ? held.insetBy(dx: 4, dy: 0) : held.insetBy(dx: -4, dy: -4)).intersection(visible.insetBy(dx: 2, dy: 2))
+        return r.isEmpty ? held : r
+    }
+
+    /// What a held thing's menu hangs from: the whole ring, so the gap to it is a button's gap and it never hides what it is about. From a
+    /// wide one it starts at the finger. Only one that leaves no room above or below it has the menu over it, at the finger.
+    static func anchor(ring: CGRect, finger: CGPoint?, size: CGSize, in bounds: CGRect) -> CGRect {
+        guard let finger else { return ring }
+        let room = max(bounds.maxY - ring.maxY, ring.minY - bounds.minY) - gap
+        let over = ring.height > 240 && room < size.height, wide = ring.width > 300
+        return CGRect(x: wide ? finger.x - 20 : ring.minX, y: over ? finger.y - 14 : ring.minY, width: wide ? 40 : ring.width, height: over ? 28 : ring.height)
     }
 }

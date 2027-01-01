@@ -192,8 +192,10 @@ private struct ChatMenuLine: View {
 /// The whole window while a menu is up: the menu in its place, and everything beside it, which only closes it.
 struct ChatMenuLayer: View {
     @ObservedObject var model: ChatMenuModel
-    let anchor: CGRect
-    var held: CGRect?
+    let button: CGRect
+    /// Around what is held, when no button says what the menu is about (`button` is then not read).
+    var ring: CGRect?
+    var finger: CGPoint?
     var trailing = false
     let bounds: CGRect
     let scale: CGFloat
@@ -205,13 +207,15 @@ struct ChatMenuLayer: View {
 
     var body: some View {
         let w = max(width, ChatMenuLook.width(of: model.lines, scale: scale, room: bounds.width))
-        let f = ChatMenuPlacement.frame(anchor: anchor, size: CGSize(width: w, height: height == 0 ? 200 : height), in: bounds, stay: side, trailing: trailing)
+        let size = CGSize(width: w, height: height == 0 ? 200 : height)
+        let anchor = ring.map { ChatMenuPlacement.anchor(ring: $0, finger: finger, size: size, in: bounds) } ?? button
+        let f = ChatMenuPlacement.frame(anchor: anchor, size: size, in: bounds, stay: side, trailing: trailing)
         let up = f.midY < anchor.midY
         ZStack(alignment: .topLeading) {
             Color.black.opacity(0.001).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in model.close() })   // the finger going down is enough, as with the board's
                 .accessibilityHidden(true)
-            if let held { HeldMark(held: held).opacity(shown ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true) }
+            if let ring { HeldMark(held: ring).opacity(shown ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true) }
             ChatMenuPanel(model: model, scale: scale, maxHeight: height == 0 ? bounds.height : f.height) { height = $0 }
                 .frame(width: f.width)
                 .scaleEffect(shown || still ? 1 : 0.97, anchor: up ? .bottomLeading : .topLeading)
@@ -237,8 +241,7 @@ struct ChatMenuLayer: View {
 
 /// What a held menu is about: ringed and bright, all else dimmed (the menu itself often lies over the rows beside it).
 private struct HeldMark: View {
-    private let held: CGRect
-    init(held: CGRect) { self.held = held.insetBy(dx: -4, dy: -4) }   // the ring stands off the words
+    let held: CGRect
     var body: some View {
         let hole = RoundedRectangle(cornerRadius: 12)
         ZStack(alignment: .topLeading) {

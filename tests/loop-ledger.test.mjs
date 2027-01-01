@@ -12,6 +12,7 @@ import {gitRepo} from "./helpers/git-repo.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 process.env.LIGHT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rh-loop-light-"));
+process.env.LIGHT_BATTERY_CMD = "true"; // nor its battery
 const NO_COORD = "/nonexistent/coordinator.md";
 const H = "a".repeat(40);
 const blank = kind => ({kind, frozen: kind === "review", criteria: [], findings: [], rounds: [], runs: [], baseline: {}, checks: [{name: "unit", command: "true"}], max_rounds: 4, start_head: "0".repeat(40), events: [], final_head: null});

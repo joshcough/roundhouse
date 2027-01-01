@@ -16,7 +16,7 @@ const LIGHT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rh-e2e-light-"));
 
 function ledger(repo, kind) {
   return (...args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args, "--repo", repo, ...(kind ? ["--kind", kind] : []), "--coordinator", "/nonexistent/c.md"], {encoding: "utf8", env: {...process.env, LIGHT_DIR}});
+    const r = spawnSync(process.execPath, [CLI, ...args, "--repo", repo, ...(kind ? ["--kind", kind] : []), "--coordinator", "/nonexistent/c.md"], {encoding: "utf8", env: {...process.env, LIGHT_DIR, LIGHT_BATTERY_CMD: "true"}});
     return {code: r.status, out: r.stdout.trim(), err: r.stderr.trim()};
   };
 }

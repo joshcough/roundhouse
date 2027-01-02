@@ -19,6 +19,7 @@ module Utils.Kept
   , place
   , restorePlace
   , releasePlace
+  , hereNow
   ) where
 
 import Prelude
@@ -104,6 +105,9 @@ place = placeImpl
 
 -- | To-do #2726: the place put back is no longer held (the log goes to unread messages instead).
 foreign import releasePlace :: Effect Unit
+
+-- | To-do #4293: where the chat is now, as restorePlace takes it ("": nothing on screen).
+foreign import hereNow :: Effect String
 
 -- | The kept place put back in the drawn log; false when its note is not there.
 restorePlace :: String -> Effect Boolean

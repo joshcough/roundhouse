@@ -32,6 +32,7 @@ import Component.Markdown as Markdown
 import Component.Notices (askApproval)
 import Component.OwnWords (ownWords)
 import Component.Origins as Origins
+import Component.StayReply as StayReply
 import Component.Refs (RefCtx, msgRefs, target)
 import Data.Map (Map)
 import Data.Map as M
@@ -102,6 +103,7 @@ type Props =
   -- | #527: draw the box that shows formatting as he types; offer to make the paste in it a code block
   , rich :: Boolean
   , boxOffer :: Boolean
+  , replyLine :: Maybe StayReply.Line -- to-do #4293: what became of the reply he sent while reading further up
   , newPill :: Maybe Unread.Pill -- to-dos #2726, #3816: to the first unread message, then to the end
   , unreadLines :: Array Unread.Line -- to-do #2726: the "New" line over the first unread message
   , backPill :: Boolean -- story #326: an old note a search opened is on screen: a pill back to the newest
@@ -227,6 +229,7 @@ render p =
         Pictures.NoBack -> HH.text ""
         Pictures.BackToPictures -> backBar PicsOpen "ai.chat.pictures.back" "‹ Back to pictures" -- story #592
         Pictures.BackToTodo n -> backBar (BackToTodo n) "ai.chat.todo.back" ("‹ Back to to-do #" <> show n) -- to-do #3877
+        Pictures.BackToPlace _ _ -> backBar PlaceBack "ai.chat.place.back" "‹ Back to where you were" -- to-do #4293
     , case p.from of
         Just f -> HH.div [ cls [ "from-over" ] ] ((if f.open then [ Origins.menu f.only f.filter f.choices ] else []) <> (if Origins.anyOn f.filter then [ Origins.bar f.filter f.choices f.news ] else [])) -- the menu first (board.css puts it under the line): it is not redrawn, nor its focus lost, when the line comes
         Nothing -> HH.text ""
@@ -259,6 +262,12 @@ render p =
         Nothing -> if p.backPill then pillRow "back-pill" "ai.chat.back" ToBottom (Unread.pillFace Unread.ToEnd) else HH.text ""
     , HH.div [ cls [ "composer" ] ]
         [ handsFreeLine p.handsFree
+        -- to-do #4293: always drawn, so that a screen reader hears its words change; the countdown of a retry is not in them
+        , HH.div [ cls [ "sr-only" ], HP.attr (HH.AttrName "role") "status", testId "ai.chat.replySent.said" ] [ HH.text (StayReply.heard p.replyLine) ]
+        , case p.replyLine of
+            Just l -> HH.button [ cls [ "reply-sent", clsIf l.waits "waits" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyShow, HE.onFocus \_ -> ReplyHold true, HE.onBlur \_ -> ReplyHold false, testId "ai.chat.replySent" ]
+              [ if l.waits then sign "warning" else HH.text "", HH.span [ cls [ "reply-sent-words" ] ] [ HH.text l.words ], HH.text " ", HH.span [ cls [ "reply-sent-show" ] ] [ HH.text "Show reply" ] ]
+            Nothing -> HH.text ""
         -- to-do #2291: a send held by a picture that failed is said on that picture's own line under the tray, with
         -- its 44 px Try again (the line over the box said "Press Try again" far from any button, or with none)
         , case p.sendError of
@@ -556,7 +565,7 @@ render p =
       , pictures ("ai.chat.pending." <> show o.key <> ".pics") p.images "Your picture" o.shots
       , fromCaption ("ai.chat.pending." <> show o.key) o.shotFrom
       , let rest = o.pics - Data.Array.length o.shots in if rest > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show rest <> (if rest == 1 then " attachment" else " attachments")) ] else HH.text ""
-      , HH.div [ cls [ "meta", "pending-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.chat.pending." <> show o.key <> ".line") ] [ HH.text o.line ]
+      , HH.div ([ cls [ "meta", "pending-line" ] ] <> (if isJust p.replyLine then [] else [ HP.attr (HH.AttrName "role") "status" ]) <> [ testId ("ai.chat.pending." <> show o.key <> ".line") ]) [ HH.text o.line ] -- to-do #4293: the line over the box says it then, not both
       ]
   -- Roundhouse's TypingBubble: three dots that rise in turn, in an incoming bubble (the animation is CSS; still under reduced motion)
   typingBubble =
@@ -735,8 +744,12 @@ itemView c = case c.it of
   -- the quote a bubble answers: who and its first words, as Roundhouse's quote strip
   quote tid = case _ of
     Just q | q.snippet /= "" || q.id > 0 ->
-      HH.div [ cls [ "quote" ], testId (tid <> ".quote") ]
-        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteShown q).who ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText (quoteShown q).text) ] ]
+      let
+        words = [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteShown q).who ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText (quoteShown q).text) ] ]
+      in
+        case StayReply.quoteKey q of -- to-do #4293: a message's quote goes to it
+          Just key -> HH.button [ cls [ "quote", "quote-go" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> QuoteShow key (tid <> ".quote"), HP.title "Show the message this answers", testId (tid <> ".quote") ] words
+          Nothing -> HH.div [ cls [ "quote" ], testId (tid <> ".quote") ] words
     _ -> HH.text ""
   reactOpt nid id was k e =
     let

@@ -6,6 +6,7 @@ import Effect (Effect)
 import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
 import Test.UnreadSpec as Unread
+import Test.StayReplySpec as StayReply
 import Test.ProjectsSpec as Projects
 import Test.CompactTodosSpec as CompactTodos
 import Test.CompactHeaderSpec as CompactHeader
@@ -176,6 +177,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   AgentLinks.spec
   Wrong.spec
   Unread.spec
+  StayReply.spec
   Projects.spec
   Stop.spec
   HandsFree.spec

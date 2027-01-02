@@ -54,6 +54,16 @@ export const land = id => () => {
   const b = document.getElementById(id), l = b && b.closest(".chatlog"); if (!l) return;
   const q = b.getBoundingClientRect(), r = l.getBoundingClientRect();
   l.scrollTop += q.top - r.top - Math.max(12, (r.height - q.height) / 2);
+  mark(id)();
+};
+// to-do #4293: where a message is: "on" (all of it on screen), "off" (not), "" (not drawn)
+export const seen = id => () => {
+  const b = document.getElementById(id), l = b && b.closest(".chatlog"); if (!l) return "";
+  const q = b.getBoundingClientRect(), r = l.getBoundingClientRect();
+  return q.top >= r.top - 1 && q.bottom <= r.bottom + 1 ? "on" : "off";
+};
+export const mark = id => () => {
+  const b = document.getElementById(id); if (!b) return;
   if (marked) marked.classList.remove("landed");
   clearTimeout(unmark); marked = b; b.classList.add("landed");
   const off = () => { // to-do #3877: marked for as long as the way back is over it

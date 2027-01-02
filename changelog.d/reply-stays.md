@@ -1,0 +1,3 @@
+- Answering an earlier message no longer throws you down to the end of the chat. What you were reading stays where it is, the unread messages stay unread, and a small line over the message box says "Reply sent". Tap it to see your message, and "Back to where you were" brings you back (#4293).
+- A tap on the quoted line in a message goes to the message it answers, also an old one, marked, with the same way back.
+- A reply that does not go says so where you are reading. When the bridge refuses it, your words come back to the box together with the message they answer.

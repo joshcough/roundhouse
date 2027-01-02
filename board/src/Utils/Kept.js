@@ -189,15 +189,21 @@ export const pruneKeysImpl = detail => () => shellKeys(detail, inAppPage(globalT
 // screen and how far its top is under the log's top; at the end (the log's data-follow is "1"), nothing, so the next
 // open is at the end. One small string in localStorage per bridge (the key `open` found); never an error.
 const placeKey = b => "board.chatPlace@" + b;
+// the first note on screen of this log, and how far its top is under the log's top
+const placeIn = log => {
+  const top = log.getBoundingClientRect().top;
+  const n = [...log.querySelectorAll(".bubble[id]")].find(x => x.getBoundingClientRect().bottom > top + 1);
+  return n ? JSON.stringify({id: n.id, off: Math.round(n.getBoundingClientRect().top - top)}) : "";
+};
+export const hereNow = () => { const log = globalThis.document.querySelector(".chatlog:not(.starred-log)"); return log ? placeIn(log) : ""; }; // to-do #4293
 const savePlace = () => {
   try {
     const b = one.bridge; if (!b) return;
     const log = globalThis.document.querySelector(".chatlog:not(.starred-log)");
     if (!log || !log.offsetParent) return; // Chat not on screen: what was kept stays
     if (log.dataset.follow === "1") { globalThis.localStorage.removeItem(placeKey(b)); return; }
-    const top = log.getBoundingClientRect().top;
-    const n = [...log.querySelectorAll(".bubble[id]")].find(x => x.getBoundingClientRect().bottom > top + 1);
-    if (n) globalThis.localStorage.setItem(placeKey(b), JSON.stringify({id: n.id, off: Math.round(n.getBoundingClientRect().top - top)}));
+    const at = placeIn(log);
+    if (at) globalThis.localStorage.setItem(placeKey(b), at);
   } catch (_) { /* blocked storage */ }
 };
 let placeHooked = false, placeTimer = null;

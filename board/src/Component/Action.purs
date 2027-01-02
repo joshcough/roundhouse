@@ -276,6 +276,12 @@ data Action
   -- | To-do #3877: Show in chat on an opened to-do (the to-do, the message's key), and the way back from there
   | ShowInChat Int String
   | BackToTodo Int
+  -- | To-do #4293: a tap on a bubble's quote (the message it is of, its own test id); on the line over the box that says what
+  -- | became of his reply; the way back to where he was; the keyboard's focus on that line (true) or gone from it
+  | QuoteShow String String
+  | ReplyShow
+  | PlaceBack
+  | ReplyHold Boolean
   | BackGone -- its ✕: he stays in the chat
   -- | Story #326 (Component.Search): the search sheet opens (/ or the header's button), its words change, a fetch after
   -- | the typing pause (its sequence number), the box's keys, a hit chosen (its row key), the sheet closes

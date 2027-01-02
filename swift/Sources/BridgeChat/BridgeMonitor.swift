@@ -80,7 +80,7 @@ public final class BridgeMonitor {
     public private(set) var answered = false
 
     /// The AI panel is on screen: status is polled every 5 s instead of 30 s.
-    public var panelVisible = false
+    public var panelVisible = false { didSet { if panelVisible != oldValue { nudge() } } }
 
     /// On-device-only windows: nothing ever polls the bridge.
     public var neverPolls = false
@@ -93,7 +93,7 @@ public final class BridgeMonitor {
         didSet {
             guard active != oldValue, !neverPolls else { return }
             if active { rearm(); lastStatusAt = nil; lastInboxAt = nil; startLoop(); network.start { [weak self] in self?.networkChanged() } }
-            else { loop?.cancel(); loop = nil; network.stop() }
+            else { loop?.cancel(); loop = nil; nudge(); network.stop() }
         }
     }
 
@@ -128,6 +128,10 @@ public final class BridgeMonitor {
     /// Called after every status poll (the window model resumes a cut reply here).
     @ObservationIgnored var onTick: (() -> Void)?
     @ObservationIgnored private var loop: Task<Void, Never>?
+    /// The loop's wait for the next look that is due.
+    @ObservationIgnored private var nap: Task<Void, Never>?
+    /// How often the loop has woken (tests).
+    @ObservationIgnored private(set) var turns = 0
     @ObservationIgnored private var fastUntil: Date?
     @ObservationIgnored private var statusNo: String?      // a bridge URL that answered 404 on /v1/status
     @ObservationIgnored private var inboxNo: String?
@@ -171,6 +175,7 @@ public final class BridgeMonitor {
         try? await makeClient().postDeploy(inSec: wasHeld ? 3 : 0, hold: false)
         deployHeld = false
         deployUntil = clock().addingTimeInterval(wasHeld ? 3 : 0)
+        nudge()
     }
 
     public var isIdle: Bool { StatusText.isIdle(now) }
@@ -178,7 +183,7 @@ public final class BridgeMonitor {
     public var working: Bool { caps.bridge && !isIdle }
 
     /// After a terminal POST: the answer is likely soon.
-    public func terminalSent() { fastUntil = clock().addingTimeInterval(Self.fastWindow) }
+    public func terminalSent() { fastUntil = clock().addingTimeInterval(Self.fastWindow); nudge() }
 
     var fastPolling: Bool { fastUntil.map { clock() < $0 } ?? false }
 
@@ -210,7 +215,7 @@ public final class BridgeMonitor {
         let c = makeClient()
         settle(c)
         lastStatusAt = clock()
-        defer { onTick?() }
+        defer { onTick?(); nudge() }
         guard statusNo == nil else { return }
         if halt != nil {   // a refused password is not sent at every look, but the Mac is not forgotten either
             if let h = haltAskedAt, clock().timeIntervalSince(h) < Self.haltEvery { return }
@@ -267,7 +272,10 @@ public final class BridgeMonitor {
             guard seq > tickTaken else { return }
             tickTaken = seq
             // Unreachable right now: keep the Terminal tab and the last numbers; messages queue on the Mac.
-            caps.terminalLive = false; caps.deskLive = false; answered = false
+            var c = caps   // a change in place counts as one even when nothing changed, and the whole window was drawn again at every look
+            c.terminalLive = false; c.deskLive = false
+            if c != caps { caps = c }
+            answered = false
             guard let e = error as? BridgeError, e == .unreachable || e == .timeout else { return }
             // it asked for its password before, so it is there on other days: now it is silent, and no password would help
             if halt != nil { unhalt(); setOffline(true) } else if defaults.string(forKey: Self.bridgeSeenKey) == url { setOffline(true) }
@@ -451,20 +459,47 @@ public final class BridgeMonitor {
     // MARK: the loop
 
     private func startLoop() {
-        loop?.cancel()
+        loop?.cancel(); nudge()
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                let t = self.clock()
-                // 2 s while a countdown runs (the Mac may cancel or shorten it); a hold waits on this person's own tap, at the usual rate
-                let sEvery = self.offline ? Self.statusEveryOffline : self.deployUntil != nil ? Self.statusEveryDeploy : self.panelVisible || !self.asks.isEmpty || !self.questions.isEmpty ? Self.statusEvery : Self.statusEveryClosed
-                let iEvery = self.fastPolling ? Self.inboxEveryFast : Self.inboxEvery
-                if self.lastStatusAt.map({ t.timeIntervalSince($0) >= sEvery }) ?? true { await self.tick() }
-                // offline: no inbox poll (it would hold the loop on the dead path for its whole timeout); it runs as soon as the bridge answers
-                if !self.offline, self.lastInboxAt.map({ t.timeIntervalSince($0) >= iEvery }) ?? true { await self.pollInbox() }
-                try? await Task.sleep(nanoseconds: self.offline ? 500_000_000 : 2_000_000_000)
+                guard let nap = await self?.turn() else { return }
+                await nap.value
             }
         }
+    }
+
+    /// Something happened after which a look may be due sooner: the loop works its wait out again.
+    private func nudge() { nap?.cancel() }
+
+    /// 2 s while a countdown runs (the Mac may cancel or shorten it); a hold waits on this person's own tap, at the usual rate
+    private var lookEvery: TimeInterval {
+        offline ? Self.statusEveryOffline : deployUntil != nil ? Self.statusEveryDeploy : panelVisible || !asks.isEmpty || !questions.isEmpty ? Self.statusEvery : Self.statusEveryClosed
+    }
+    private var inboxLookEvery: TimeInterval { fastPolling ? Self.inboxEveryFast : Self.inboxEvery }
+
+    /// One turn of the loop: the looks that are due, then a wait until the next one is. It woke every 2 s before (to-do
+    /// #3995); the looks still keep that beat, so nothing comes later and the bridge is asked as often.
+    private func turn() async -> Task<Void, Never>? {
+        turns += 1
+        let t = clock()
+        if lastStatusAt.map({ t.timeIntervalSince($0) >= lookEvery }) ?? true { await tick() }
+        // offline: no inbox poll (it would hold the loop on the dead path for its whole timeout); it runs as soon as the bridge answers
+        if !offline, lastInboxAt.map({ t.timeIntervalSince($0) >= inboxLookEvery }) ?? true { await pollInbox() }
+        guard !Task.isCancelled else { return nil }
+        let wait = Self.wait(now: clock(), status: lastStatusAt, every: lookEvery, inbox: lastInboxAt, inboxEvery: offline || !pollsInbox ? nil : inboxLookEvery, beat: offline ? 0.5 : 2)
+        let n = Task { _ = try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+        nap = n
+        return n
+    }
+
+    /// Seconds until the next look: each comes a whole number of beats after its last one. One that is late already (a slow
+    /// answer) comes a beat from now.
+    nonisolated static func wait(now: Date, status: Date?, every: TimeInterval, inbox: Date?, inboxEvery: TimeInterval?, beat: TimeInterval) -> TimeInterval {
+        func left(_ last: Date?, _ every: TimeInterval) -> TimeInterval {
+            let s = last.map { (every / beat).rounded(.up) * beat - now.timeIntervalSince($0) } ?? 0
+            return s > 0 ? s : beat
+        }
+        return min(left(status, every), inboxEvery.map { left(inbox, $0) } ?? .infinity)
     }
 }
 

@@ -309,7 +309,9 @@ public final class AIWindowModel {
     /// "AI offline since …": single-AI hosts only, while the bridge says no session is reading the AI's queue.
     public var aiOfflineLine: String? {
         guard host.singleAI, !localSelected, monitor.caps.bridge else { return nil }
-        return AIText.line(state: monitor.aiState, text: monitor.aiText, live: monitor.aiLive, seenAt: monitor.aiSeenAt, now: clock())
+        // the time of the last sign of life moves at every look; who reads it is drawn again then, so only the line that shows it does
+        let down = monitor.aiState == "offline" || monitor.aiState == nil && monitor.aiLive == false
+        return AIText.line(state: monitor.aiState, text: monitor.aiText, live: monitor.aiLive, seenAt: down ? monitor.aiSeenAt : nil, now: clock())
     }
     /// The one chat shows the old Front Desk thread read-only above it (and keeps fetching it, so a reply addressed there is not lost).
     public var earlierDeskShown: Bool { host.singleAI && host.showsEarlierDesk && !localSelected }

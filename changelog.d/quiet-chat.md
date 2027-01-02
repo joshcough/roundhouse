@@ -1,0 +1,1 @@
+- Swift: an open chat to which nothing happens costs less. The chat and the lists beside it wake only when a look is due (the lists woke twice a second each), and a look that brings nothing new no longer draws the window again. Messages, cards and the offline line come as soon as before.

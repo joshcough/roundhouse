@@ -419,7 +419,10 @@ public final class ChangesStore {
     @ObservationIgnored private let makeClient: () -> BridgeClient
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let isActive: @MainActor () -> Bool
-    @ObservationIgnored private var nextPoll = Date.distantPast
+    @ObservationIgnored private var nextPoll = Date.distantPast { didSet { if nextPoll == .distantPast { nap.wake() } } }
+    @ObservationIgnored let nap = PollNap()
+    /// How often the loop has woken (tests).
+    @ObservationIgnored private(set) var turns = 0
     @ObservationIgnored private var polling = false
 
     public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, isActive: @escaping @MainActor () -> Bool = { true }) {
@@ -674,11 +677,12 @@ public final class ChangesStore {
     /// changes. No hint: no request at all.
     public func run() async {
         while !Task.isCancelled {
+            turns += 1
             if available && isActive() && Date() >= nextPoll {
                 await poll()
                 nextPoll = Date().addingTimeInterval(visible || isOpen ? Self.everyOpen : Self.everyClosed)
             }
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            await nap.wait(available && isActive() ? nextPoll.timeIntervalSinceNow : PollNap.away)
         }
     }
 }

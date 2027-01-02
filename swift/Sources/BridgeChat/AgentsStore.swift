@@ -535,7 +535,10 @@ public final class AgentsStore {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let isActive: @MainActor () -> Bool
     @ObservationIgnored private let decideUrl: @MainActor () -> String?
-    @ObservationIgnored private var nextPoll = Date.distantPast
+    @ObservationIgnored private var nextPoll = Date.distantPast { didSet { if nextPoll == .distantPast { nap.wake() } } }
+    @ObservationIgnored let nap = PollNap()
+    /// How often the loop has woken (tests).
+    @ObservationIgnored private(set) var turns = 0
     @ObservationIgnored private var polling = false
 
     public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, isActive: @escaping @MainActor () -> Bool = { true },
@@ -688,8 +691,9 @@ public final class AgentsStore {
     /// Runs for as long as the calling task (the toolbar button's `.task`): polls on the open/closed cadence while the app is active.
     public func run() async {
         while !Task.isCancelled {
+            turns += 1
             await tick(at: Date())
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            await nap.wait(isActive() ? nextPoll.timeIntervalSinceNow : PollNap.away)
         }
     }
 

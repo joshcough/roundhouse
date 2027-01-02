@@ -96,4 +96,24 @@ final class AtRestTests: XCTestCase {
         try await Task.sleep(for: .seconds(2.5))
         XCTAssertEqual(net.at("/v1/status").count, n); XCTAssertEqual(mon.turns, turns, "switched off: nothing runs")
     }
+
+    /// The lists beside the chat woke twice a second each. Now they wake to ask, and a window that opens or an app that comes back is not kept waiting.
+    func testTheListsSleepUntilTheyAsk() async throws {
+        net.set("/v1/agents", #"{"last":0,"agents":[]}"#); net.set("/v1/todos", #"{"last":0,"todos":[]}"#)
+        let m = make()
+        let loops = [Task { await m.agents.run() }, Task { await m.todos.run() }, Task { await m.changes.run() }]
+        defer { for l in loops { l.cancel() }; m.monitor.active = false }
+        try await Task.sleep(for: .seconds(0.3))
+        XCTAssertEqual(net.at("/v1/agents").count, 0, "the app is not in front")
+        m.monitor.active = true
+        try await Task.sleep(for: .seconds(0.3))
+        XCTAssertEqual(net.at("/v1/agents").count, 1); XCTAssertEqual(net.at("/v1/todos").count, 1)
+        try await Task.sleep(for: .seconds(2.2))
+        XCTAssertLessThanOrEqual(m.agents.turns, 4); XCTAssertLessThanOrEqual(m.todos.turns, 4); XCTAssertLessThanOrEqual(m.changes.turns, 4)
+        m.agents.mode = .open; m.todos.isOpen = true
+        try await Task.sleep(for: .seconds(0.3))
+        XCTAssertEqual(net.at("/v1/agents").count, 2, "opened: asked at once"); XCTAssertEqual(net.at("/v1/todos").count, 2)
+        try await Task.sleep(for: .seconds(3.2))
+        XCTAssertEqual(net.at("/v1/agents").count, 3, "and every 3 s from then on"); XCTAssertEqual(net.at("/v1/todos").count, 3)
+    }
 }

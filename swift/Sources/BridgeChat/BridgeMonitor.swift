@@ -92,8 +92,8 @@ public final class BridgeMonitor {
     public var active = false {
         didSet {
             guard active != oldValue, !neverPolls else { return }
-            if active { rearm(); lastStatusAt = nil; lastInboxAt = nil; startLoop(); network.start { [weak self] in self?.networkChanged() } }
-            else { loop?.cancel(); loop = nil; nudge(); network.stop() }
+            if active { rearm(); lastStatusAt = nil; lastInboxAt = nil; startLoop(); onActive?(); network.start { [weak self] in self?.networkChanged() } }
+            else { loop?.cancel(); loop = nil; network.stop() }
         }
     }
 
@@ -125,11 +125,13 @@ public final class BridgeMonitor {
     @ObservationIgnored var onTicks: (([RowTick]) -> Void)?
     /// The bridge came back (offline went from true to false); called on the main actor.
     @ObservationIgnored var onReachable: (() -> Void)?
+    /// The app came to the front; the lists beside the chat look at once, too.
+    @ObservationIgnored var onActive: (() -> Void)?
     /// Called after every status poll (the window model resumes a cut reply here).
     @ObservationIgnored var onTick: (() -> Void)?
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// The loop's wait for the next look that is due.
-    @ObservationIgnored private var nap: Task<Void, Never>?
+    @ObservationIgnored private let nap = PollNap()
     /// How often the loop has woken (tests).
     @ObservationIgnored private(set) var turns = 0
     @ObservationIgnored private var fastUntil: Date?
@@ -459,17 +461,18 @@ public final class BridgeMonitor {
     // MARK: the loop
 
     private func startLoop() {
-        loop?.cancel(); nudge()
-        loop = Task { [weak self] in
+        loop?.cancel()
+        loop = Task { [weak self, nap] in
             while !Task.isCancelled {
-                guard let nap = await self?.turn() else { return }
-                await nap.value
+                await self?.turn()
+                guard let wait = self?.untilNext else { return }
+                await nap.wait(wait)
             }
         }
     }
 
     /// Something happened after which a look may be due sooner: the loop works its wait out again.
-    private func nudge() { nap?.cancel() }
+    private func nudge() { nap.wake() }
 
     /// 2 s while a countdown runs (the Mac may cancel or shorten it); a hold waits on this person's own tap, at the usual rate
     private var lookEvery: TimeInterval {
@@ -477,19 +480,17 @@ public final class BridgeMonitor {
     }
     private var inboxLookEvery: TimeInterval { fastPolling ? Self.inboxEveryFast : Self.inboxEvery }
 
-    /// One turn of the loop: the looks that are due, then a wait until the next one is. It woke every 2 s before (to-do
+    /// One turn of the loop: the looks that are due; then it waits until the next one is (`untilNext`). It woke every 2 s before (to-do
     /// #3995); the looks still keep that beat, so nothing comes later and the bridge is asked as often.
-    private func turn() async -> Task<Void, Never>? {
+    private func turn() async {
         turns += 1
         let t = clock()
         if lastStatusAt.map({ t.timeIntervalSince($0) >= lookEvery }) ?? true { await tick() }
         // offline: no inbox poll (it would hold the loop on the dead path for its whole timeout); it runs as soon as the bridge answers
         if !offline, lastInboxAt.map({ t.timeIntervalSince($0) >= inboxLookEvery }) ?? true { await pollInbox() }
-        guard !Task.isCancelled else { return nil }
-        let wait = Self.wait(now: clock(), status: lastStatusAt, every: lookEvery, inbox: lastInboxAt, inboxEvery: offline || !pollsInbox ? nil : inboxLookEvery, beat: offline ? 0.5 : 2)
-        let n = Task { _ = try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-        nap = n
-        return n
+    }
+    private var untilNext: TimeInterval {
+        Self.wait(now: clock(), status: lastStatusAt, every: lookEvery, inbox: lastInboxAt, inboxEvery: offline || !pollsInbox ? nil : inboxLookEvery, beat: offline ? 0.5 : 2)
     }
 
     /// Seconds until the next look: each comes a whole number of beats after its last one. One that is late already (a slow

@@ -178,6 +178,7 @@ public final class AIWindowModel {
             holds: { [weak self] id in self?.termShots.shots.contains { $0.id == id } ?? false })
         monitor.onNotes = { [weak self] in self?.onNotes($0) }
         monitor.onTicks = { [weak self] in self?.terminal.applyTicks($0) }
+        monitor.onActive = { [agents, todos, changes] in agents.nap.wake(); todos.nap.wake(); changes.nap.wake() }
         monitor.onTick = { [weak self] in
             guard let self else { return }
             if !self.host.onDeviceOnly, let t = BridgePush.shared.pendingTodo { BridgePush.shared.pendingTodo = nil; self.todos.show(t) }

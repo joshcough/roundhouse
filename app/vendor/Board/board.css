@@ -1129,6 +1129,11 @@ html.voice-reply .reply-pair { display: inline-flex; align-items: center; flex: 
 .bubble.mine .meta { align-items: center; }
 .quote { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px; padding: 3px 8px; border-left: 3px solid var(--accent); border-radius: 6px; background: rgba(127, 127, 127, .16); font-size: calc(12px * var(--ts, 1)); }
 .bubble.mine .quote { border-left-color: currentColor; }
+/* to-do #4293: a tap on it shows the message it is of */
+.quote-go { width: 100%; border: 0; border-left: 3px solid var(--accent); font-size: calc(12px * var(--ts, 1)); text-align: left; cursor: pointer; }
+.quote-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .quote-go:hover { background: rgba(127, 127, 127, .28); } }
+@media (pointer: coarse) { .quote-go { min-height: 44px; justify-content: center; } }
 .quote-who { font-weight: 600; }
 .quote-text { opacity: .85; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .about { padding: 4px 6px 4px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel2); align-items: center; }
@@ -2531,6 +2536,13 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .bubble.mine.pending { border-style: dashed; }
 .bubble.mine.pending .pending-line { display: block; margin-top: 4px; line-height: 1.35; color: var(--dim); white-space: normal; text-align: left; } /* review: its own line under the words, never on them */
 .send-note { margin-bottom: 6px; }
+/* to-do #4293: what became of the reply he sent while reading further up; the whole line is the button to it */
+.reply-sent { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; margin-bottom: 6px; padding: 4px 12px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; font-size: calc(13px * var(--ts, 1)); line-height: 1.35; text-align: left; cursor: pointer; }
+.reply-sent-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.reply-sent-show { flex: none; font-weight: 600; }
+.reply-sent.waits { color: var(--warn); } .reply-sent.waits .reply-sent-show { color: var(--text); }
+.reply-sent:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .reply-sent { min-height: 44px; } }
 /* #2005: an empty box: Send looks disabled (the style guide's Disabled) but a tap says why over the box */
 .send.idle { background: var(--panel2); color: var(--dim); cursor: default; }
 /* #2005: where a question card he answered was: "Answered: Gold", a line in the log (the question on its hover) */

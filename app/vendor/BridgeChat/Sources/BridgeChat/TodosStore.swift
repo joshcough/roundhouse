@@ -503,7 +503,10 @@ public final class TodosStore {
     @ObservationIgnored private let makeClient: () -> BridgeClient
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let isActive: @MainActor () -> Bool
-    @ObservationIgnored private var nextPoll = Date.distantPast
+    @ObservationIgnored private var nextPoll = Date.distantPast { didSet { if nextPoll == .distantPast { nap.wake() } } }
+    @ObservationIgnored let nap = PollNap()
+    /// How often the loop has woken (tests).
+    @ObservationIgnored private(set) var turns = 0
     @ObservationIgnored private var polling = false
     /// Ticks sent but not yet seen in a poll: id → done. A poll that raced the POST does not flip the row back.
     @ObservationIgnored private var inFlight: [Int: Bool] = [:]
@@ -738,11 +741,12 @@ public final class TodosStore {
     /// Runs for as long as the calling task: polls on the open/closed cadence while the app is active.
     public func run() async {
         while !Task.isCancelled {
+            turns += 1
             if isActive() && Date() >= nextPoll {
                 await poll()
                 nextPoll = Date().addingTimeInterval((isOpen && !collapsed) || laneVisible ? Self.everyOpen : Self.everyClosed)
             }
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            await nap.wait(isActive() ? nextPoll.timeIntervalSinceNow : PollNap.away)
         }
     }
 }

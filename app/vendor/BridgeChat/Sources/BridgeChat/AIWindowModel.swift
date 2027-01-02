@@ -178,6 +178,7 @@ public final class AIWindowModel {
             holds: { [weak self] id in self?.termShots.shots.contains { $0.id == id } ?? false })
         monitor.onNotes = { [weak self] in self?.onNotes($0) }
         monitor.onTicks = { [weak self] in self?.terminal.applyTicks($0) }
+        monitor.onActive = { [agents, todos, changes] in agents.nap.wake(); todos.nap.wake(); changes.nap.wake() }
         monitor.onTick = { [weak self] in
             guard let self else { return }
             if !self.host.onDeviceOnly, let t = BridgePush.shared.pendingTodo { BridgePush.shared.pendingTodo = nil; self.todos.show(t) }
@@ -309,7 +310,9 @@ public final class AIWindowModel {
     /// "AI offline since …": single-AI hosts only, while the bridge says no session is reading the AI's queue.
     public var aiOfflineLine: String? {
         guard host.singleAI, !localSelected, monitor.caps.bridge else { return nil }
-        return AIText.line(state: monitor.aiState, text: monitor.aiText, live: monitor.aiLive, seenAt: monitor.aiSeenAt, now: clock())
+        // the time of the last sign of life moves at every look; who reads it is drawn again then, so only the line that shows it does
+        let down = monitor.aiState == "offline" || monitor.aiState == nil && monitor.aiLive == false
+        return AIText.line(state: monitor.aiState, text: monitor.aiText, live: monitor.aiLive, seenAt: down ? monitor.aiSeenAt : nil, now: clock())
     }
     /// The one chat shows the old Front Desk thread read-only above it (and keeps fetching it, so a reply addressed there is not lost).
     public var earlierDeskShown: Bool { host.singleAI && host.showsEarlierDesk && !localSelected }

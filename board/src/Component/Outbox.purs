@@ -15,6 +15,7 @@ module Component.Outbox
   , PendingIn
   , pendingLine
   , landed
+  , landedRow
   , landedWindow
   , encodeOutbox
   , decodeOutbox
@@ -27,10 +28,10 @@ module Component.Outbox
 import Prelude
 
 import Bridge.Api (ApiError(..))
-import Bridge.Types.Thread (ThreadRow(..))
+import Bridge.Types.Thread (ThreadRow(..), starKey)
 import Component.ShotHelpers (Shot, fileLines, going, outgoingShots, ready, uploading)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString, stringify, toArray)
-import Data.Array (any, catMaybes, filter, null)
+import Data.Array (any, catMaybes, filter, find, null, reverse)
 import Data.Int (ceil, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String as S
@@ -124,6 +125,10 @@ landed :: Outgoing -> Array ThreadRow -> Boolean
 landed o = any case _ of
   Msg m -> m.text == o.text && m.t >= o.at - landedWindow
   _ -> false
+
+-- | The message it became ("msg:12"), as the thread holds it.
+landedRow :: Outgoing -> Array ThreadRow -> Maybe String
+landedRow o rows = starKey <$> find (\r -> landed o [ r ]) (reverse rows)
 
 encodeOutbox :: Array Outgoing -> String
 encodeOutbox q = stringify (fromArray (map one q))

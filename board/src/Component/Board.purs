@@ -42,6 +42,7 @@ import Utils.PicGrid as PicGrid
 import Utils.PicSeen as PicSeen
 import Component.ChatFind as Find
 import Component.ChatPictures as Pics
+import Component.StayReply as StayReply
 import Component.PicViewer as PicViewerView
 import Web.File.File (File, toBlob)
 import Data.String.Regex (test) as R277
@@ -133,7 +134,7 @@ import Utils.Meta (deviceKind)
 import Component.ChangesPanel as ChangesPanel
 import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, relayLine, relayTried, roadFix, roadWord)
 import Component.Reconnect (refetchAfter, reconnecting, retryDelay)
-import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOutbox, encodeOutbox, landed, pendingLine, pictureFailed, queuedAnswers, retryable, sendCheck, sendNoteOf)
+import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOutbox, encodeOutbox, landed, landedRow, pendingLine, pictureFailed, queuedAnswers, retryable, sendCheck, sendNoteOf)
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
@@ -328,6 +329,7 @@ type State =
   , seenNoteT :: Number
   , seenSent :: Number -- to-do #2424: the seen time last sent to the bridge (the app icon's unread badge); 0 = none this load
   , atBottom :: Boolean
+  , stays :: Array StayReply.Stay -- to-do #4293: his replies sent while he reads further up
   , searchBack :: Boolean -- story #326 (UI review): after a search opened an old note, a pill back to the newest
   , filter :: String
   , filterOpen :: Boolean
@@ -655,6 +657,7 @@ initialState i =
   , seenSent: 0.0
   , atBottom: true
   , searchBack: false
+  , stays: []
   , filter: ""
   , filterOpen: false
   , finishedSearch: ""
@@ -1544,7 +1547,7 @@ drawLane s = body
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { from: fromProps s, mayType: maybe true (\r -> any (\x -> rowKey x == rowKey r) (shownRows s)) (last (mainRowsOf s)), refs: refsOf s, rows: shownRows s, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: newPillOf s, unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, pics: s.pics, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { from: fromProps s, mayType: maybe true (\r -> any (\x -> rowKey x == rowKey r) (shownRows s)) (last (mainRowsOf s)), refs: refsOf s, rows: shownRows s, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: newPillOf s, replyLine: StayReply.lineOf (pendingInOf s) s.atBottom s.outbox s.stays, unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, pics: s.pics, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -2838,6 +2841,7 @@ handleAction = case _ of
           reply = case s.replying of
             Just q | isJust (replyingChip s) -> Just (replyBody q)
             _ -> Nothing
+          went = StayReply.after { reply: if isJust reply then s.replying else Nothing, end: s.atBottom, above: newAbove s } -- to-do #4293
           o = { key: s.outboxKey + 1, text, words: trim s.draft, pics: length (ready mine) + length (fileLines mine), reply, answers: if isJust reply then _.on <$> replyAnswers s else Nothing, chip: if isJust reply then replyingChip s else Nothing, qid: Nothing, capture: false, at: now, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
         for_ mine \sh -> when (sh.url /= "") (dropImageUrl sh.url)
         -- to-do #2291: his pictures' own bytes become the pictures of the message: the Sending bubble draws them in
@@ -2845,10 +2849,13 @@ handleAction = case _ of
         let sent = A1007.mapMaybe (\sh -> if isJust sh.file || sh.full == "" then Nothing else (\name -> Tuple name sh.full) <$> (sh.path >>= shotName)) mine
         -- to-do #3253: one open full screen while it waited stays open, under its new name
         let renamed v = v { set = map (\p -> fromMaybe p (find (\sh -> trayId sh.n == p.id && sh.full /= "") mine >>= _.path >>= shotName <#> \name -> p { id = name })) v.set }
-        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", dictated = Nothing, sendError = Nothing, sendWhenUp = false, atBottom = true, pics = st.pics { back = Pics.NoBack }, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
+        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", dictated = Nothing, sendError = Nothing, sendWhenUp = false, atBottom = went /= StayReply.Stay, stays = if went == StayReply.Stay then maybe st.stays (\q -> StayReply.add o.key q st.stays) s.replying else st.stays, pics = if went == StayReply.Stay then st.pics else st.pics { back = Pics.NoBack }, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
         liftEffect (Prefs.set "draft" "")
         saveOutbox st'
-        jumpEnd
+        case went of
+          StayReply.Stay -> liftEffect Unread.clearFloor -- nothing of what he reads moves (Utils/Dom.js keeps it), nothing below it is read
+          StayReply.Skipped -> goEnd
+          StayReply.End -> jumpEnd
         flushOutbox
   ComposerPaste e -> do -- the files are read now, before anything async: the clipboard is empty after
     -- #1493, #1509: a paste with any words on the clipboard is never taken; the browser puts the words in the box
@@ -3018,7 +3025,7 @@ handleAction = case _ of
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
       -- changed (a redraw per frame kept the page busy under his finger).
       when (bottom /= st0.atBottom) do
-        H.modify_ \st -> st { atBottom = bottom, searchBack = st.searchBack && not bottom }
+        H.modify_ \st -> st { atBottom = bottom, searchBack = st.searchBack && not bottom, pics = if bottom && his && now >= st.jumpAt + 1500.0 {- not the jump itself: a key pressed on the quote is still his then -} then st.pics { back = Pics.atEnd st.pics.back } else st.pics }
       lookNew
   OlderThread -> do
     -- story #213: the bridge's older page first (it reads on into its archive, so a device that never saw a row gets
@@ -3144,7 +3151,16 @@ handleAction = case _ of
   PicsTap uid -> picsTap uid
   PicsShow -> picsShow
   ShowInChat id key -> showInChat id key
-  BackGone -> H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack }, lanesWas = Nothing }
+  QuoteShow key tid -> quoteShow key tid
+  ReplyShow -> replyShow
+  PlaceBack -> backFromJump
+  ReplyHold on -> do
+    now <- liftEffect nowMs
+    H.modify_ \st -> st { stays = map (\x -> x { held = on, at = now <$ x.at }) st.stays }
+  BackGone -> do
+    on <- liftEffect focusedTestId
+    H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack }, lanesWas = Nothing }
+    when (on == "ai.chat.back.gone") (liftEffect (focusTestId "ai.chat.composer")) -- by keyboard: its button is gone
   BackToTodo id -> do
     s0 <- H.get
     H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack }, lanesWas = Nothing }
@@ -4666,7 +4682,19 @@ chatLoad going key = do
 -- | scrolled to and marked, with a way back to the to-do over it. The to-do list stays until it is there; another pane
 -- | chosen meanwhile calls it off.
 showInChat :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
-showInChat id key = do
+showInChat id key = findInChat key \s0 got -> do
+  H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more, atBottom = false, starredOpen = false, lanesWas = if chatOn s0 then st.lanesWas else Just { layout: s0.layout, dock: s0.dock }, pics = st.pics { open = false, back = Pics.BackToTodo id } }
+  selectPane Chat
+  liftAff (delay (Milliseconds 50.0)) -- drawn first, so the bubble is there to scroll to
+  jumpRow key
+  H.modify_ \st -> st { searchBack = not st.atBottom }
+  liftEffect (PicGrid.land (domId key))
+  loadImages
+
+-- | The chat read back to the message `key`, a line saying so meanwhile; then `act` with the state before and the rows that
+-- | hold it. Another pane chosen meanwhile calls it off; one that is gone is said in words.
+findInChat :: forall o m. MonadAff m => MonadBridge m => String -> (State -> { rows :: Array ThreadRow, more :: Boolean } -> H.HalogenM State Action () o m Unit) -> H.HalogenM State Action () o m Unit
+findInChat key act = do
   s0 <- H.get
   unless (s0.finding == Just key) do
     let say text = H.modify_ \st -> st { rowNote = Just { text, at: st.now } }
@@ -4686,14 +4714,85 @@ showInChat id key = do
       when on case r of
         Left e -> say (Find.failedWords key (errorText e))
         Right got | not (Find.inChat key got.rows) -> say (Find.goneWords key)
-        Right got -> do
-          H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more, atBottom = false, starredOpen = false, lanesWas = if chatOn s0 then st.lanesWas else Just { layout: s0.layout, dock: s0.dock }, pics = st.pics { open = false, back = Pics.BackToTodo id } }
-          selectPane Chat
-          liftAff (delay (Milliseconds 50.0)) -- drawn first, so the bubble is there to scroll to
-          jumpRow key
-          H.modify_ \st -> st { searchBack = not st.atBottom }
-          liftEffect (PicGrid.land (domId key))
-          loadImages
+        Right got -> act s0 got
+
+-- | To-do #4293: a tap on a quote: the message it is of, marked, with a way back to where he is now.
+quoteShow :: forall o m. MonadAff m => MonadBridge m => String -> String -> H.HalogenM State Action () o m Unit
+quoteShow key tid = findInChat key \_ got -> do
+  place <- placeNow tid
+  s <- H.get
+  when (length got.rows > length s.rows) (H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more })
+  keepShown [ key ]
+  liftAff (delay (Milliseconds 50.0))
+  goThere key place
+  loadImages
+
+-- | The line that says his reply is sent: his message at the end. What the way there passes stays unread ("Go to the end").
+replyShow :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+replyShow = do
+  s <- H.get
+  for_ (last s.stays) \x -> do
+    at <- placeNow "ai.chat.replySent"
+    let place = if at.focus == "" then at else at { focus = "ai.chat.composer" } -- the line is gone when he is back
+    H.modify_ \st -> st { passed = max st.passed (newestNoteT st.rows), stays = if isJust x.at then [] else st.stays }
+    liftEffect (Unread.skipping true)
+    case x.row of
+      Just key | any (\r -> starKey r == key) s.rows -> goThere key place
+      _ -> do -- on its way still: it waits at the end
+        H.modify_ \st -> st { pics = st.pics { back = Pics.BackToPlace place st.pics.back } }
+        goEnd
+        when (place.focus /= "") (liftEffect (focusTestId "ai.chat.place.back"))
+
+-- | Where he is now, and `tid` when the keyboard pressed it (the focus goes along with him and comes back there).
+placeNow :: forall o m. MonadAff m => String -> H.HalogenM State Action () o m Pics.Place
+placeNow tid = do
+  s <- H.get
+  raw <- liftEffect Kept.hereNow
+  on <- liftEffect focusedTestId
+  pure { raw, end: s.atBottom, focus: if on == tid then tid else "" }
+
+-- | The message `key` in the middle of the log and marked, the way back over it. On screen already: only marked.
+goThere :: forall o m. MonadAff m => String -> Pics.Place -> H.HalogenM State Action () o m Unit
+goThere key place = do
+  let id = domId key
+  at <- liftEffect (PicGrid.seen id)
+  case at of
+    "on" -> liftEffect (PicGrid.mark id)
+    "" -> H.modify_ \st -> st { rowNote = Just { text: Find.goneWords key, at: st.now } }
+    _ -> do
+      now <- liftEffect nowMs
+      H.modify_ \st -> st { jumpAt = now, atBottom = false, pics = st.pics { back = Pics.BackToPlace place st.pics.back } }
+      liftEffect Kept.releasePlace
+      liftEffect Unread.clearFloor
+      liftAff (delay (Milliseconds 20.0)) -- the way back is drawn first: it takes its height from the log
+      liftEffect (PicGrid.land id)
+      liftEffect Unread.aimed
+      fb <- chatFromBottom
+      H.modify_ _ { atBottom = maybe false (_ <= 2.0) fb, searchBack = false }
+      lookNew
+      when (place.focus /= "") (liftEffect (focusTestId "ai.chat.place.back"))
+
+-- | The way back from there.
+backFromJump :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+backFromJump = do
+  s <- H.get
+  case s.pics.back of
+    Pics.BackToPlace p was -> do
+      now <- liftEffect nowMs
+      on <- liftEffect focusedTestId
+      H.modify_ \st -> st { jumpAt = now, atBottom = p.end, pics = st.pics { back = was } }
+      liftAff (delay (Milliseconds 20.0))
+      if p.end then toBottom
+      else do
+        ok <- liftEffect (Kept.restorePlace p.raw)
+        fb <- chatFromBottom
+        when ok (H.modify_ _ { atBottom = maybe false (_ <= 2.0) fb })
+      liftEffect Unread.aimed
+      lookNew
+      -- by keyboard: to what he pressed on the way there, else to the box (this button is gone)
+      let to = if p.focus /= "" then p.focus else if on == "ai.chat.place.back" then "ai.chat.composer" else ""
+      when (to /= "") (liftEffect (focusTestId to))
+    _ -> pure unit
 
 -- | Story #326: the search the box holds, if it is still the newest asking (a late answer to older words is dropped).
 searchRun :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
@@ -5808,6 +5907,7 @@ laidOut s0 = do
     H.modify_ \st -> st
       { pics = st.pics
           { back = case st.pics.back of
+              Pics.BackToPlace _ _ -> Pics.NoBack
               Pics.BackToTodo _ -> Pics.NoBack -- he left the chat another way: the way back is over
               b -> b
           }
@@ -5928,6 +6028,12 @@ holdLines s = if map _.key (head (unreadHold s)) == map _.key (head (unreadNow s
 -- | To-do #3816: the button. It counts what is new to him: one he saw at the end while others before it wait is not.
 newPillOf :: State -> Maybe Unread.Pill
 newPillOf s = Unread.pill { finding: s.newFinding, end: s.atBottom, at: s.newAt, n: length (Unread.unseen s.unreadSeen (unreadNow s)) }
+
+-- | Unread messages he has not seen are above him, at the end (he went past them: the button leads back up).
+newAbove :: State -> Boolean
+newAbove s = case newPillOf s of
+  Just (Unread.ToFirst Unread.Above _) -> true
+  _ -> false
 
 -- | Where the first unread message is now (after a scroll, a note, a read mark, and every tick).
 lookNew :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
@@ -6128,7 +6234,7 @@ flushOutbox = do
       else pure false
     r <-
       if already then pure (Right Nothing)
-      else (\a -> for_ a (\j -> for_ (obj j >>= \x -> int x "id") \id -> keepShown [ "msg:" <> show id ]) $> map notCounted a) =<< case o.reply of
+      else (\a -> for_ a (\j -> for_ (obj j >>= \x -> int x "id") \id -> keepShown [ "msg:" <> show id ] *> H.modify_ (\st -> st { stays = map (\x -> if x.key == o.key then x { row = Just ("msg:" <> show id) } else x) st.stays })) $> map notCounted a) =<< case o.reply of
         Just q -> case o.answers of
           Just on -> sendReplyAnswers o.text q on -- story #361: his explicit answer-or-comment
           Nothing -> sendReplyTo o.text q
@@ -6143,7 +6249,8 @@ flushOutbox = do
         saveOutbox cur { outbox = filter (\x -> x.key /= o.key) cur.outbox }
         round ([ PollThread ] <> (if isJust o.qid then [ PollTodos ] else []))
         -- #1999: the note's card says Sent until the row closes at the next read
-        st' <- H.modify \st -> st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox, qSent = maybe st.qSent (\q -> takeEnd 20 (filter (\x -> x.id /= q) st.qSent <> [ { id: q, option: o.words } ])) (if isJust why then Nothing else o.qid) }
+        inNow <- liftEffect nowMs -- to-do #4293: the line counts from when it is in the chat
+        st' <- H.modify \st -> st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox, stays = StayReply.sent o.key (landedRow o st.rows) inNow st.stays, qSent = maybe st.qSent (\q -> takeEnd 20 (filter (\x -> x.id /= q) st.qSent <> [ { id: q, option: o.words } ])) (if isJust why then Nothing else o.qid) }
         -- to-do #3653: the words arrived and the question is still open, because this device is not approved
         for_ why \w -> when (isJust o.qid || o.answers == Just true) (H.modify_ \st -> st { qPickError = map (\q -> { id: q, text: stillOpen w }) o.qid, tickError = if isJust o.qid then st.tickError else Just { text: stillOpen w, at: now } })
         saveOutbox st'
@@ -6162,7 +6269,11 @@ flushOutbox = do
         captureLineShown
       Left e -> do
         let back = if o.pics > 0 then o.text else o.words
-        st' <- H.modify \st -> st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox, draft = if trim st.draft == "" then back else back <> "\n" <> st.draft, sendError = Just (errorText e) }
+        st' <- H.modify \st ->
+          let
+            was = StayReply.back o.key st.stays st.replying -- to-do #4293: what it answers comes back with his words
+          in
+            st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox, stays = was.stays, replying = was.replying, draft = if trim st.draft == "" then back else back <> "\n" <> st.draft, sendError = Just (errorText e) }
         saveOutbox st'
         liftEffect (Prefs.set "draft" st'.draft)
 

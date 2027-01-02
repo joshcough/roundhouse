@@ -6,6 +6,8 @@
 module Component.ChatPictures
   ( Who(..)
   , Back(..)
+  , Place
+  , atEnd
   , Pic
   , Page
   , Totals
@@ -84,9 +86,19 @@ type Totals = { mine :: Int, theirs :: Int }
 type Page = { pics :: Array Pic, more :: Boolean, totals :: Totals }
 
 -- | The chat was opened at one message from somewhere else (a picture, a to-do): the way back drawn over it.
-data Back = NoBack | BackToPictures | BackToTodo Int
+-- | BackToPlace (to-do #4293): he followed a quote, or the line that says his reply is sent; then the way back there was.
+data Back = NoBack | BackToPictures | BackToTodo Int | BackToPlace Place Back
+
+-- | Where he was: the chat's place (Utils.Kept), whether that was its end, and what had the keyboard's focus ("": nothing).
+type Place = { raw :: String, end :: Boolean, focus :: String }
 
 derive instance Eq Back
+
+-- | He scrolled to the end himself: a way back there is over.
+atEnd :: Back -> Back
+atEnd = case _ of
+  BackToPlace p was | p.end -> was
+  b -> b
 
 -- | open: the lane shows the pictures. small: picture id -> object URL of the small one (or what ImagesHelpers.heldAs
 -- | reads: on its way, stopped, gone). failedAt: the last time the list did not come. viewing: what the
